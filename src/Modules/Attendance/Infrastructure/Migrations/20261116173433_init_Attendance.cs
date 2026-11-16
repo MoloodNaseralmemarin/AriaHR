@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
 {
     /// <inheritdoc />
-    public partial class AttendanceDbModelSync : Migration
+    public partial class init_Attendance : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
