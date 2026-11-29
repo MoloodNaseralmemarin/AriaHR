@@ -12,7 +12,9 @@ public interface IOrganizationRepository
     Task<(int TotalCount, int CreatedThisMonth)> GetDashboardSummaryAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<Domain.Entities.Organization>> GetRecentOrganizationsAsync(int count, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<RecentActivityDto>> GetRecentActivitiesAsync(int count, CancellationToken cancellationToken = default);
-    Task<(int TotalCount, int ActiveCount, int AwaitingCompletionCount)> GetCentersOverviewAsync(CancellationToken cancellationToken = default);
+    Task<(int TotalCount, int ActiveCount, int InactiveCount)> GetCentersOverviewAsync(CancellationToken cancellationToken = default);
     Task<PagedResult<RecentCenterDto>> GetRecentCentersPagedAsync(int page, int pageSize, CancellationToken cancellationToken = default);
     Task<PagedResult<RecentActivityDto>> GetRecentActivitiesPagedAsync(int page, int pageSize, CancellationToken cancellationToken = default);
+    Task UpdateAsync(Domain.Entities.Organization organization, CancellationToken cancellationToken = default);
+    Task AddStatusHistoryAsync(Domain.Entities.OrganizationStatusHistory history, CancellationToken cancellationToken = default);
 }

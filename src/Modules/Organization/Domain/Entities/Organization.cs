@@ -20,6 +20,7 @@ public class Organization : BaseEntity
 
     public string? ManagerMobile { get; set; }
     public bool IsActive { get; set; }
+    public string? DeactivationReason { get; set; }
     public OrganizationType OrganizationType { get; set; }
     public OrganizationType Type { get => OrganizationType; set => OrganizationType = value; }
 
@@ -28,4 +29,5 @@ public class Organization : BaseEntity
     public ICollection<Position> Positions { get; set; } = new List<Position>();
     public ICollection<Employee> Employees { get; set; } = new List<Employee>();
     public ICollection<WorkLocation> WorkLocations { get; set; } = new List<WorkLocation>();
+    public ICollection<OrganizationStatusHistory> StatusHistory { get; set; } = new List<OrganizationStatusHistory>();
 }

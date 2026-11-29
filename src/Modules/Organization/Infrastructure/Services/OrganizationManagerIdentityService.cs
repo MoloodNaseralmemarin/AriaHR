@@ -142,7 +142,7 @@ public class OrganizationManagerIdentityService : IOrganizationManagerIdentitySe
                 ManagerFirstName = request.ManagerFirstName.Trim(),
                 ManagerLastName = request.ManagerLastName.Trim(),
                 ManagerMobile = normalizedMobile,
-                IsActive = request.IsActive,
+                IsActive = true,
                 CreatedAtUtc = DateTime.UtcNow,
                 CreatedByUserId = createdByUserId
             };
@@ -241,8 +241,11 @@ public class OrganizationManagerIdentityService : IOrganizationManagerIdentitySe
                 ManagerLastName = organization.ManagerLastName,
                 ManagerMobile = organization.ManagerMobile,
                 IsActive = organization.IsActive,
+                DeactivationReason = organization.DeactivationReason,
                 CreatedAtUtc = organization.CreatedAtUtc,
-                CreatedByUserId = organization.CreatedByUserId
+                CreatedByUserId = organization.CreatedByUserId,
+                UpdatedAtUtc = organization.UpdatedAtUtc,
+                UpdatedByUserId = organization.UpdatedByUserId
             };
         }
         catch (DbUpdateException ex)

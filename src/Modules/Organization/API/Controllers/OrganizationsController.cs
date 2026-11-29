@@ -3,9 +3,11 @@ using AriaHR.Modules.Organization.Application.DTOs;
 using AriaHR.Modules.Organization.Application.UseCases.CreateOrganization;
 using AriaHR.Modules.Organization.Application.UseCases.GetDashboardSummary;
 using AriaHR.Modules.Organization.Application.UseCases.GetOrganizationCenters;
+using AriaHR.Modules.Organization.Application.UseCases.GetOrganization;
 using AriaHR.Modules.Organization.Application.UseCases.GetOrganizations;
 using AriaHR.Modules.Organization.Application.UseCases.GetRecentOrganizations;
 using AriaHR.Modules.Organization.Application.UseCases.GetTotalOrganizationsCount;
+using AriaHR.Modules.Organization.Application.UseCases.UpdateOrganizationStatus;
 using AriaHR.Shared.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -25,6 +27,8 @@ public class OrganizationsController : ControllerBase
     private readonly IGetOrganizationsUseCase? _getOrganizationsUseCase;
     private readonly IGetOrganizationCentersUseCase? _getOrganizationCentersUseCase;
     private readonly ICurrentUserService? _currentUserService;
+    private readonly IGetOrganizationUseCase? _getOrganizationUseCase;
+    private readonly IUpdateOrganizationStatusUseCase? _updateOrganizationStatusUseCase;
 
     public OrganizationsController(
         ICreateOrganizationUseCase createOrganizationUseCase,
@@ -33,7 +37,9 @@ public class OrganizationsController : ControllerBase
         IGetRecentOrganizationsUseCase getRecentOrganizationsUseCase,
         IGetOrganizationsUseCase? getOrganizationsUseCase = null,
         IGetOrganizationCentersUseCase? getOrganizationCentersUseCase = null,
-        ICurrentUserService? currentUserService = null)
+        ICurrentUserService? currentUserService = null,
+        IGetOrganizationUseCase? getOrganizationUseCase = null,
+        IUpdateOrganizationStatusUseCase? updateOrganizationStatusUseCase = null)
     {
         _createOrganizationUseCase = createOrganizationUseCase ?? throw new ArgumentNullException(nameof(createOrganizationUseCase));
         _getTotalOrganizationsCountUseCase = getTotalOrganizationsCountUseCase ?? throw new ArgumentNullException(nameof(getTotalOrganizationsCountUseCase));
@@ -42,6 +48,8 @@ public class OrganizationsController : ControllerBase
         _getOrganizationsUseCase = getOrganizationsUseCase;
         _getOrganizationCentersUseCase = getOrganizationCentersUseCase;
         _currentUserService = currentUserService;
+        _getOrganizationUseCase = getOrganizationUseCase;
+        _updateOrganizationStatusUseCase = updateOrganizationStatusUseCase;
     }
 
     [HttpGet]
@@ -85,6 +93,117 @@ public class OrganizationsController : ControllerBase
                 organizationId,
                 isSystemAdmin,
                 userOrgId,
+                cancellationToken);
+
+            return Ok(result);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Status = StatusCodes.Status404NotFound,
+                Title = "یافت نشد",
+                Detail = ex.Message
+            });
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "ورودی نامعتبر",
+                Detail = ex.Message
+            });
+        }
+    }
+
+    [HttpGet("{organizationId:guid}")]
+    [Authorize(Roles = "CenterManager,SystemAdmin")]
+    [ProducesResponseType(typeof(OrganizationDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetOrganization(
+        [FromRoute] Guid organizationId,
+        CancellationToken cancellationToken)
+    {
+        if (_getOrganizationUseCase == null || _currentUserService == null)
+        {
+            return StatusCode(StatusCodes.Status500InternalServerError, "Service not configured.");
+        }
+
+        try
+        {
+            var result = await _getOrganizationUseCase.ExecuteAsync(
+                organizationId,
+                _currentUserService.IsInRole("SystemAdmin"),
+                _currentUserService.OrganizationId,
+                cancellationToken);
+
+            return Ok(result);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Status = StatusCodes.Status404NotFound,
+                Title = "یافت نشد",
+                Detail = ex.Message
+            });
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "ورودی نامعتبر",
+                Detail = ex.Message
+            });
+        }
+    }
+
+    [HttpPatch("{organizationId:guid}/status")]
+    [Authorize(Roles = "SystemAdmin")]
+    [ProducesResponseType(typeof(OrganizationDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> UpdateOrganizationStatus(
+        [FromRoute] Guid organizationId,
+        [FromBody] CenterStatusUpdateRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        if (_updateOrganizationStatusUseCase == null || _currentUserService == null)
+        {
+            return StatusCode(StatusCodes.Status500InternalServerError, "Service not configured.");
+        }
+
+        var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier)
+                       ?? User.FindFirstValue("sub");
+
+        if (string.IsNullOrEmpty(userIdClaim) || !Guid.TryParse(userIdClaim, out var userId))
+        {
+            return Unauthorized();
+        }
+
+        try
+        {
+            var result = await _updateOrganizationStatusUseCase.ExecuteAsync(
+                organizationId,
+                request,
+                userId,
+                _currentUserService.IsInRole("SystemAdmin"),
+                _currentUserService.OrganizationId,
                 cancellationToken);
 
             return Ok(result);

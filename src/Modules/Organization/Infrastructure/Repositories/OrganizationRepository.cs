@@ -1,5 +1,6 @@
 using AriaHR.Modules.Organization.Application.DTOs;
 using AriaHR.Modules.Organization.Application.Repositories;
+using AriaHR.Modules.Organization.Domain.Entities;
 using AriaHR.Modules.Organization.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -132,7 +133,7 @@ public class OrganizationRepository : IOrganizationRepository
             .ToList();
     }
 
-    public async Task<(int TotalCount, int ActiveCount, int AwaitingCompletionCount)> GetCentersOverviewAsync(CancellationToken cancellationToken = default)
+    public async Task<(int TotalCount, int ActiveCount, int InactiveCount)> GetCentersOverviewAsync(CancellationToken cancellationToken = default)
     {
         var nonDeleted = _dbContext.Organizations
             .AsNoTracking()
@@ -144,14 +145,22 @@ public class OrganizationRepository : IOrganizationRepository
             .Where(x => x.IsActive)
             .CountAsync(cancellationToken);
 
-        var awaitingCompletionCount = await nonDeleted
-            .Where(x => string.IsNullOrEmpty(x.NationalIdentifier) ||
-                        string.IsNullOrEmpty(x.Phone) ||
-                        string.IsNullOrEmpty(x.Address) ||
-                        !x.WorkLocations.Any(w => !w.IsDeleted && w.IsActive))
+        var inactiveCount = await nonDeleted
+            .Where(x => !x.IsActive)
             .CountAsync(cancellationToken);
 
-        return (totalCount, activeCount, awaitingCompletionCount);
+        return (totalCount, activeCount, inactiveCount);
+    }
+
+    public Task UpdateAsync(Domain.Entities.Organization organization, CancellationToken cancellationToken = default)
+    {
+        _dbContext.Organizations.Update(organization);
+        return Task.CompletedTask;
+    }
+
+    public async Task AddStatusHistoryAsync(OrganizationStatusHistory history, CancellationToken cancellationToken = default)
+    {
+        await _dbContext.OrganizationStatusHistory.AddAsync(history, cancellationToken);
     }
 
     public async Task<PagedResult<RecentCenterDto>> GetRecentCentersPagedAsync(int page, int pageSize, CancellationToken cancellationToken = default)

@@ -18,6 +18,7 @@ public sealed class OrganizationDbContext : DbContext
     public DbSet<WorkLocation> WorkLocations => Set<WorkLocation>();
     public DbSet<Employee> Employees => Set<Employee>();
     public DbSet<QRCode> QRCodes => Set<QRCode>();
+    public DbSet<OrganizationStatusHistory> OrganizationStatusHistory => Set<OrganizationStatusHistory>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

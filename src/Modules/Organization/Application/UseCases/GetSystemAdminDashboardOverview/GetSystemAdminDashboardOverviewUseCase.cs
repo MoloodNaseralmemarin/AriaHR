@@ -22,7 +22,7 @@ public class GetSystemAdminDashboardOverviewUseCase : IGetSystemAdminDashboardOv
 
     public async Task<SystemAdminDashboardOverviewDto> ExecuteAsync(CancellationToken cancellationToken = default)
     {
-        var (totalCenters, activeCenters, awaitingCompletionCenters) = await _organizationRepository.GetCentersOverviewAsync(cancellationToken);
+        var (totalCenters, activeCenters, inactiveCenters) = await _organizationRepository.GetCentersOverviewAsync(cancellationToken);
         var centerManagerCount = await _userRepository.GetCountByRoleNameAsync("CenterManager", cancellationToken);
         var (totalEmployees, createdThisMonthEmployees) = await _employeeRepository.GetEmployeesSummaryAsync(null, cancellationToken);
 
@@ -32,7 +32,7 @@ public class GetSystemAdminDashboardOverviewUseCase : IGetSystemAdminDashboardOv
             {
                 TotalCount = totalCenters,
                 ActiveCount = activeCenters,
-                AwaitingCompletionCount = awaitingCompletionCenters
+                InactiveCount = inactiveCenters
             },
             CenterManagers = new CenterManagersSummaryDto
             {

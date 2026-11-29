@@ -219,6 +219,9 @@ namespace AriaHR.Modules.Organization.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("CreatedByUserId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("DeactivationReason")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<DateTime?>("DeletedAtUtc")
                         .HasColumnType("datetime2");
 
@@ -262,6 +265,56 @@ namespace AriaHR.Modules.Organization.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("Organizations");
+                });
+
+            modelBuilder.Entity("AriaHR.Modules.Organization.Domain.Entities.OrganizationStatusHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("ChangedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("ChangedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("DeletedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("UpdatedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId", "ChangedAtUtc");
+
+                    b.ToTable("OrganizationStatusHistory");
                 });
 
             modelBuilder.Entity("AriaHR.Modules.Organization.Domain.Entities.Position", b =>
@@ -499,6 +552,17 @@ namespace AriaHR.Modules.Organization.Infrastructure.Persistence.Migrations
                     b.Navigation("Organization");
                 });
 
+            modelBuilder.Entity("AriaHR.Modules.Organization.Domain.Entities.OrganizationStatusHistory", b =>
+                {
+                    b.HasOne("AriaHR.Modules.Organization.Domain.Entities.Organization", "Organization")
+                        .WithMany("StatusHistory")
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Organization");
+                });
+
             modelBuilder.Entity("AriaHR.Modules.Organization.Domain.Entities.Position", b =>
                 {
                     b.HasOne("AriaHR.Modules.Organization.Domain.Entities.Organization", "Organization")
@@ -554,6 +618,8 @@ namespace AriaHR.Modules.Organization.Infrastructure.Persistence.Migrations
                     b.Navigation("Employees");
 
                     b.Navigation("Positions");
+
+                    b.Navigation("StatusHistory");
 
                     b.Navigation("WorkLocations");
                 });

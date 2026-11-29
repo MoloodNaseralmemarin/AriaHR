@@ -11,7 +11,7 @@ public class CentersSummaryDto
 {
     public int TotalCount { get; set; }
     public int ActiveCount { get; set; }
-    public int AwaitingCompletionCount { get; set; }
+    public int InactiveCount { get; set; }
 }
 
 public class CenterManagersSummaryDto

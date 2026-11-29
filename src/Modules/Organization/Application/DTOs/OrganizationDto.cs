@@ -17,9 +17,12 @@ public class OrganizationDto
 
     public string? ManagerMobile { get; set; }
     public bool IsActive { get; set; }
+    public string? DeactivationReason { get; set; }
 
     public OrganizationType OrganizationType { get; set; }
     public OrganizationType Type { get => OrganizationType; set => OrganizationType = value; }
     public DateTime CreatedAtUtc { get; set; }
     public Guid? CreatedByUserId { get; set; }
+    public DateTime? UpdatedAtUtc { get; set; }
+    public Guid? UpdatedByUserId { get; set; }
 }

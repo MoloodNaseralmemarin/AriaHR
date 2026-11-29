@@ -77,12 +77,12 @@ public class SystemAdminDashboardTests
         var repo = new OrganizationRepository(dbContext);
 
         // Act
-        var (total, active, awaitingCompletion) = await repo.GetCentersOverviewAsync();
+        var (total, active, inactiveCount) = await repo.GetCentersOverviewAsync();
 
         // Assert
         Assert.Equal(2, total);
         Assert.Equal(2, active);
-        Assert.Equal(1, awaitingCompletion);
+        Assert.Equal(0, inactiveCount);
     }
 
     [Fact]
@@ -201,7 +201,7 @@ public class SystemAdminDashboardTests
         Assert.NotNull(overview);
         Assert.Equal(10, overview.Centers.TotalCount);
         Assert.Equal(8, overview.Centers.ActiveCount);
-        Assert.Equal(2, overview.Centers.AwaitingCompletionCount);
+        Assert.Equal(2, overview.Centers.InactiveCount);
         Assert.Equal(8, overview.CenterManagers.TotalCount);
         Assert.Equal(50, overview.Employees.TotalCount);
         Assert.Equal(5, overview.Employees.CreatedThisMonth);

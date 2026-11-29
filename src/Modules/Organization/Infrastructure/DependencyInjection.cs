@@ -11,6 +11,7 @@ using AriaHR.Modules.Organization.Infrastructure.Security;
 using AriaHR.Modules.Organization.Application.UseCases.GetDashboardSummary;
 using AriaHR.Modules.Organization.Application.UseCases.GetEmployees;
 using AriaHR.Modules.Organization.Application.UseCases.GetOrganizationCenters;
+using AriaHR.Modules.Organization.Application.UseCases.GetOrganization;
 using AriaHR.Modules.Organization.Application.UseCases.GetOrganizations;
 using AriaHR.Modules.Organization.Application.UseCases.GetRecentActivities;
 using AriaHR.Modules.Organization.Application.UseCases.GetRecentCenters;
@@ -21,6 +22,7 @@ using AriaHR.Modules.Organization.Application.UseCases.GetTotalOrganizationsCoun
 using AriaHR.Modules.Organization.Infrastructure.UseCases.GetCenterManagerDashboard;
 using AriaHR.Modules.Organization.Application.UseCases.UpdateCenter;
 using AriaHR.Modules.Organization.Application.UseCases.UpdateCenterStatus;
+using AriaHR.Modules.Organization.Application.UseCases.UpdateOrganizationStatus;
 using AriaHR.Modules.Organization.Infrastructure.Persistence;
 using AriaHR.Modules.Organization.Infrastructure.Repositories;
 using AriaHR.Modules.Organization.Infrastructure.Services;
@@ -83,6 +85,8 @@ public static class DependencyInjection
         services.AddScoped<IGetSystemAdminRecentActivitiesUseCase, GetSystemAdminRecentActivitiesUseCase>();
         services.AddScoped<IGetOrganizationsUseCase, GetOrganizationsUseCase>();
         services.AddScoped<IGetOrganizationCentersUseCase, GetOrganizationCentersUseCase>();
+        services.AddScoped<IGetOrganizationUseCase, GetOrganizationUseCase>();
+        services.AddScoped<IUpdateOrganizationStatusUseCase, UpdateOrganizationStatusUseCase>();
         services.AddScoped<IUpdateCenterUseCase, UpdateCenterUseCase>();
         services.AddScoped<IUpdateCenterStatusUseCase, UpdateCenterStatusUseCase>();
         services.AddScoped<ICenterManagerDashboardUseCase, GetCenterManagerDashboardUseCase>();
