@@ -90,6 +90,32 @@ public class NotificationsController : ControllerBase
     }
 
     /// <summary>
+    /// Returns the number of unread notifications for the authenticated recipient.
+    /// This is the only source of the sidebar badge; it never returns sample data.
+    /// </summary>
+    [HttpGet("unread-count")]
+    [ProducesResponseType(typeof(UnreadCountResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetUnreadCount(CancellationToken cancellationToken)
+    {
+        var count = await _notificationService.GetUnreadCountAsync(cancellationToken);
+        return Ok(new UnreadCountResponse { UnreadCount = count });
+    }
+
+    /// <summary>
+    /// Returns sent / unsent / read / unread statistics for the authenticated sender.
+    /// Read and unread counts are derived from recipient delivery records.
+    /// </summary>
+    [HttpGet("statistics")]
+    [ProducesResponseType(typeof(NotificationStatisticsDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetStatistics(CancellationToken cancellationToken)
+    {
+        var result = await _notificationService.GetStatisticsAsync(cancellationToken);
+        return Ok(result);
+    }
+
+    /// <summary>
     /// Retrieves a single notification by ID.
     /// </summary>
     [HttpGet("{id:guid}")]
@@ -177,6 +203,106 @@ public class NotificationsController : ControllerBase
             {
                 Status = StatusCodes.Status400BadRequest,
                 Title = "عملیات غیرمجاز",
+                Detail = ex.Message
+            });
+        }
+    }
+
+    /// <summary>
+    /// Edits a sent message. Only the sender or a SystemAdmin may edit, and only while
+    /// no recipient has read or acknowledged the message.
+    /// </summary>
+    [HttpPut("{id:guid}")]
+    [ProducesResponseType(typeof(NotificationDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> UpdateNotification(Guid id, [FromBody] UpdateNotificationRequest request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await _notificationService.UpdateNotificationAsync(id, request, cancellationToken);
+            return Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "امکان ویرایش پیام وجود ندارد",
+                Detail = ex.Message
+            });
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Status = StatusCodes.Status404NotFound,
+                Title = "پیام یافت نشد",
+                Detail = ex.Message
+            });
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ProblemDetails
+            {
+                Status = StatusCodes.Status403Forbidden,
+                Title = "عدم دسترسی",
+                Detail = ex.Message
+            });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = "ویرایش مجاز نیست",
+                Detail = ex.Message
+            });
+        }
+    }
+
+    /// <summary>
+    /// Withdraws a sent message instead of hard-deleting it. The record stays in the
+    /// database with status Deactivated so delivery history is preserved.
+    /// </summary>
+    [HttpPost("{id:guid}/cancel")]
+    [ProducesResponseType(typeof(NotificationDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> CancelNotification(Guid id, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await _notificationService.CancelNotificationAsync(id, cancellationToken);
+            return Ok(result);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Status = StatusCodes.Status404NotFound,
+                Title = "پیام یافت نشد",
+                Detail = ex.Message
+            });
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ProblemDetails
+            {
+                Status = StatusCodes.Status403Forbidden,
+                Title = "عدم دسترسی",
+                Detail = ex.Message
+            });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = "امکان لغو پیام وجود ندارد",
                 Detail = ex.Message
             });
         }

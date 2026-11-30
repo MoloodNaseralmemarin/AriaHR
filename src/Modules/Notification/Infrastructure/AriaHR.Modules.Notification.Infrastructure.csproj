@@ -2,8 +2,8 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.0-preview.1.25081.1" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="9.0.19" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="9.0.19">
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.0-preview.1.25081.1" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="10.0.0-preview.1.25081.1">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
@@ -12,6 +12,9 @@
   <ItemGroup>
     <ProjectReference Include="..\Application\AriaHR.Modules.Notification.Application.csproj" />
     <ProjectReference Include="..\Domain\AriaHR.Modules.Notification.Domain.csproj" />
+    <!-- Read-only recipient resolution: centers and their active CenterManager users. -->
+    <ProjectReference Include="..\..\Identity\Infrastructure\AriaHR.Modules.Identity.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Organization\Infrastructure\AriaHR.Modules.Organization.Infrastructure.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

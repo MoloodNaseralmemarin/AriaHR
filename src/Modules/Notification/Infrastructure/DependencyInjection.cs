@@ -1,7 +1,9 @@
 using AriaHR.Modules.Notification.Application;
+using AriaHR.Modules.Notification.Application.Contracts;
 using AriaHR.Modules.Notification.Application.Repositories;
 using AriaHR.Modules.Notification.Infrastructure.Persistence;
 using AriaHR.Modules.Notification.Infrastructure.Repositories;
+using AriaHR.Modules.Notification.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,6 +41,7 @@ public static class DependencyInjection
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<IUserDeviceRepository, UserDeviceRepository>();
         services.AddScoped<ICrossCenterPermissionRepository, CrossCenterPermissionRepository>();
+        services.AddScoped<INotificationRecipientDirectory, NotificationRecipientDirectory>();
 
         services.AddNotificationApplication();
 

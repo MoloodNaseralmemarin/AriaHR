@@ -80,6 +80,18 @@ public class NotificationRepository : INotificationRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<int> CountUnreadForUserAsync(Guid userId, DateTime nowUtc, CancellationToken cancellationToken = default)
+    {
+        return await _dbContext.NotificationRecipients
+            .Where(r => r.RecipientUserId == userId && !r.IsRead)
+            .Where(r => _dbContext.Notifications.Any(n =>
+                n.Id == r.NotificationId
+                && n.Status == PublicationStatus.Published
+                && n.PublishStartAtUtc <= nowUtc
+                && (n.ExpiresAtUtc == null || n.ExpiresAtUtc > nowUtc)))
+            .CountAsync(cancellationToken);
+    }
+
     public async Task AddReplyAsync(NotificationReply reply, CancellationToken cancellationToken = default)
     {
         await _dbContext.NotificationReplies.AddAsync(reply, cancellationToken);
@@ -103,6 +115,30 @@ public class NotificationRepository : INotificationRepository
     public async Task UpdateRecipientAsync(NotificationRecipient recipient, CancellationToken cancellationToken = default)
     {
         _dbContext.NotificationRecipients.Update(recipient);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task ReplaceRecipientsAsync(
+        Guid notificationId,
+        IReadOnlyCollection<NotificationRecipient> recipients,
+        Guid updatedByUserId,
+        DateTime nowUtc,
+        CancellationToken cancellationToken = default)
+    {
+        var existing = await _dbContext.NotificationRecipients
+            .Where(r => r.NotificationId == notificationId && !r.IsDeleted)
+            .ToListAsync(cancellationToken);
+
+        foreach (var recipient in existing)
+        {
+            recipient.IsDeleted = true;
+            recipient.DeletedAtUtc = nowUtc;
+            recipient.DeletedByUserId = updatedByUserId;
+            recipient.UpdatedAtUtc = nowUtc;
+            recipient.UpdatedByUserId = updatedByUserId;
+        }
+
+        await _dbContext.NotificationRecipients.AddRangeAsync(recipients, cancellationToken);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 }
