@@ -9,6 +9,10 @@ public interface INotificationService
     Task<IReadOnlyList<NotificationDto>> GetHistoryAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<NotificationDto>> GetSentAsync(CancellationToken cancellationToken = default);
     Task<NotificationDto?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<NotificationDto> UpdateNotificationAsync(Guid id, UpdateNotificationRequest request, CancellationToken cancellationToken = default);
+    Task<NotificationDto> CancelNotificationAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<NotificationStatisticsDto> GetStatisticsAsync(CancellationToken cancellationToken = default);
+    Task<int> GetUnreadCountAsync(CancellationToken cancellationToken = default);
     Task MarkAsReadAsync(Guid id, CancellationToken cancellationToken = default);
     Task AcknowledgeAsync(Guid id, CancellationToken cancellationToken = default);
     Task UpdatePublicationStatusAsync(Guid id, UpdatePublicationStatusRequest request, CancellationToken cancellationToken = default);

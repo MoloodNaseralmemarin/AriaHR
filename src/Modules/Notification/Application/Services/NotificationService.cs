@@ -1,3 +1,4 @@
+using AriaHR.Modules.Notification.Application.Contracts;
 using AriaHR.Modules.Notification.Application.DTOs;
 using AriaHR.Modules.Notification.Application.Repositories;
 using AriaHR.Modules.Notification.Application.Services;
@@ -9,46 +10,37 @@ namespace AriaHR.Modules.Notification.Application.Services;
 
 public class NotificationService : INotificationService
 {
+    /// <summary>
+    /// Neutral fallback used only when the sender identity cannot be resolved at all.
+    /// </summary>
+    private const string UnknownUserDisplayName = "کاربر سامانه";
+
     private readonly INotificationRepository _notificationRepository;
     private readonly ICrossCenterPermissionRepository _crossCenterPermissionRepository;
     private readonly IUserDeviceRepository _userDeviceRepository;
     private readonly ICurrentUserService _currentUserService;
+    private readonly INotificationRecipientDirectory _recipientDirectory;
 
     public NotificationService(
         INotificationRepository notificationRepository,
         ICrossCenterPermissionRepository crossCenterPermissionRepository,
         IUserDeviceRepository userDeviceRepository,
-        ICurrentUserService currentUserService)
+        ICurrentUserService currentUserService,
+        INotificationRecipientDirectory recipientDirectory)
     {
         _notificationRepository = notificationRepository;
         _crossCenterPermissionRepository = crossCenterPermissionRepository;
         _userDeviceRepository = userDeviceRepository;
         _currentUserService = currentUserService;
+        _recipientDirectory = recipientDirectory;
     }
 
     public async Task<NotificationDto> CreateNotificationAsync(CreateNotificationRequest request, CancellationToken cancellationToken = default)
     {
-        // Validate Title and Message
-        if (string.IsNullOrWhiteSpace(request.Title))
-            throw new ArgumentException("عنوان پیام نمی‌تواند خالی باشد.", nameof(request.Title));
+        ValidateContent(request.Title, request.Message, request.Type, request.Priority);
 
-        if (string.IsNullOrWhiteSpace(request.Message))
-            throw new ArgumentException("متن پیام نمی‌تواند خالی باشد.", nameof(request.Message));
-
-        // Validate Enum values
-        if (!Enum.IsDefined(typeof(MessageType), request.Type))
-            throw new ArgumentException("نوع پیام معتبر نیست.", nameof(request.Type));
-
-        if (!Enum.IsDefined(typeof(MessagePriority), request.Priority))
-            throw new ArgumentException("اولویت پیام معتبر نیست.", nameof(request.Priority));
-
-        // Validate Publication Window
         if (request.ExpiresAtUtc.HasValue && request.ExpiresAtUtc.Value <= request.PublishStartAtUtc)
             throw new ArgumentException("تاریخ انقضا باید بعد از تاریخ شروع انتشار باشد.", nameof(request.ExpiresAtUtc));
-
-        // Validate Recipients list
-        if (request.RecipientUserIds == null || !request.RecipientUserIds.Any())
-            throw new ArgumentException("حداقل یک گیرنده برای پیام باید مشخص شود.", nameof(request.RecipientUserIds));
 
         var currentUserId = _currentUserService.UserId;
         if (currentUserId == Guid.Empty)
@@ -58,40 +50,52 @@ public class NotificationService : INotificationService
         var isCenterManager = _currentUserService.IsInRole("CenterManager");
         var isEmployee = _currentUserService.IsInRole("Employee");
 
+        if (!isSystemAdmin && !isCenterManager && !isEmployee)
+            throw new UnauthorizedAccessException("شما مجاز به ارسال پیام در سامانه نیستید.");
+
         var senderOrgId = _currentUserService.OrganizationId;
+        var organizationIds = NormalizeIds(request.RecipientOrganizationIds);
+        if (request.RecipientOrganizationId.HasValue && request.RecipientOrganizationId.Value != Guid.Empty)
+            organizationIds.Add(request.RecipientOrganizationId.Value);
+        organizationIds = organizationIds.Distinct().ToList();
 
-        // Determine destination organization ID
-        Guid? destOrgId = request.RecipientOrganizationId ?? senderOrgId;
+        var requestedUserIds = NormalizeIds(request.RecipientUserIds);
+        var primaryOrganizationId = organizationIds.Count > 0 ? organizationIds[0] : request.RecipientOrganizationId;
 
-        // Authorization checks according to Section 2.1 Communication Rules
+        // Authorization checks according to the communication rules.
         if (isSystemAdmin)
         {
-            // SystemAdmin -> CenterManager
-            // SystemAdmin can send to any CenterManager across organizations.
+            // SystemAdmin may address any active center.
         }
         else if (isCenterManager)
         {
             if (!senderOrgId.HasValue || senderOrgId.Value == Guid.Empty)
                 throw new UnauthorizedAccessException("سازمان مدیر مرکز مشخص نیست.");
 
-            // If sending to a different center, inspect CrossCenterPermission
-            if (destOrgId.HasValue && destOrgId.Value != senderOrgId.Value)
+            if (organizationIds.Count > 1)
+                throw new UnauthorizedAccessException("مدیر مرکز تنها مجاز به ارسال پیام به یک مرکز در هر بار است.");
+
+            var destinationOrgId = primaryOrganizationId ?? senderOrgId.Value;
+            if (destinationOrgId != senderOrgId.Value)
             {
-                var perm = await _crossCenterPermissionRepository.GetActivePermissionAsync(senderOrgId.Value, destOrgId.Value, cancellationToken);
-                if (perm == null || !perm.IsActive)
-                {
+                var permission = await _crossCenterPermissionRepository.GetActivePermissionAsync(
+                    senderOrgId.Value, destinationOrgId, cancellationToken);
+                if (permission == null || !permission.IsActive)
                     throw new UnauthorizedAccessException("مجوز ارتباط بین مرکزها توسط مدیر سیستم ثبت نشده است.");
-                }
             }
         }
         else if (isEmployee)
         {
-            // Employee -> CenterManager within authorized organization
-            if (destOrgId.HasValue && senderOrgId.HasValue && destOrgId.Value != senderOrgId.Value)
-            {
+            var destinationOrgId = primaryOrganizationId ?? senderOrgId;
+            if (destinationOrgId.HasValue && senderOrgId.HasValue && destinationOrgId.Value != senderOrgId.Value)
                 throw new UnauthorizedAccessException("کارمند تنها مجاز به ارسال پیام به مدیر مرکز خود است.");
-            }
         }
+
+        var resolvedRecipients = await ResolveRecipientsAsync(
+            organizationIds,
+            requestedUserIds,
+            primaryOrganizationId ?? senderOrgId,
+            cancellationToken);
 
         var notification = new Domain.Entities.Notification
         {
@@ -112,26 +116,120 @@ public class NotificationService : INotificationService
             CreatedByUserId = currentUserId
         };
 
-        // Distinct recipients
-        var distinctRecipients = request.RecipientUserIds.Distinct().ToList();
-        foreach (var recipientUserId in distinctRecipients)
+        foreach (var recipient in resolvedRecipients)
         {
-            notification.Recipients.Add(new NotificationRecipient
-            {
-                Id = Guid.NewGuid(),
-                NotificationId = notification.Id,
-                RecipientUserId = recipientUserId,
-                RecipientOrganizationId = destOrgId,
-                IsRead = false,
-                IsAcknowledged = false,
-                CreatedAtUtc = DateTime.UtcNow,
-                CreatedByUserId = currentUserId
-            });
+            notification.Recipients.Add(BuildRecipient(notification.Id, recipient, currentUserId));
         }
 
         await _notificationRepository.AddAsync(notification, cancellationToken);
 
-        return MapToDto(notification, currentUserId);
+        var senderName = await ResolveDisplayNameAsync(currentUserId, cancellationToken);
+        return MapToDto(notification, currentUserId, senderName);
+    }
+
+    public async Task<NotificationDto> UpdateNotificationAsync(Guid id, UpdateNotificationRequest request, CancellationToken cancellationToken = default)
+    {
+        ValidateContent(request.Title, request.Message, request.Type, request.Priority);
+
+        var currentUserId = _currentUserService.UserId;
+        if (currentUserId == Guid.Empty)
+            throw new UnauthorizedAccessException("کاربر معتبر نیست.");
+
+        var notification = await _notificationRepository.GetByIdAsync(id, cancellationToken);
+        if (notification == null)
+            throw new KeyNotFoundException("پیام یافت نشد.");
+
+        var isSender = notification.SenderUserId == currentUserId;
+        var isSystemAdmin = _currentUserService.IsInRole("SystemAdmin");
+        if (!isSender && !isSystemAdmin)
+            throw new UnauthorizedAccessException("تنها فرستنده پیام یا مدیر سیستم می‌تواند پیام را ویرایش کند.");
+
+        if (notification.Status == PublicationStatus.Deactivated)
+            throw new InvalidOperationException("پیام لغو شده قابل ویرایش نیست.");
+
+        var existingRecipients = await _notificationRepository.GetRecipientsAsync(id, cancellationToken);
+        var activeRecipients = existingRecipients.Where(r => !r.IsDeleted).ToList();
+
+        if (activeRecipients.Any(r => r.IsRead || r.IsAcknowledged))
+            throw new InvalidOperationException(
+                "این پیام توسط حداقل یک گیرنده مشاهده یا تایید شده است و ویرایش آن مجاز نیست.");
+
+        if (request.ExpiresAtUtc.HasValue && request.ExpiresAtUtc.Value <= notification.PublishStartAtUtc)
+            throw new ArgumentException("تاریخ انقضا باید بعد از تاریخ شروع انتشار باشد.", nameof(request.ExpiresAtUtc));
+
+        notification.Title = request.Title.Trim();
+        notification.Message = request.Message.Trim();
+        notification.Type = request.Type;
+        notification.Priority = request.Priority;
+        notification.RequiresAcknowledgment = request.RequiresAcknowledgment;
+        notification.ExpiresAtUtc = request.ExpiresAtUtc;
+        notification.UpdatedAtUtc = DateTime.UtcNow;
+        notification.UpdatedByUserId = currentUserId;
+
+        await _notificationRepository.UpdateAsync(notification, cancellationToken);
+
+        var organizationIds = NormalizeIds(request.RecipientOrganizationIds);
+        var requestedUserIds = NormalizeIds(request.RecipientUserIds);
+
+        if (organizationIds.Count > 0 || requestedUserIds.Count > 0)
+        {
+            var fallbackOrganizationId = activeRecipients
+                .Select(r => r.RecipientOrganizationId)
+                .FirstOrDefault(orgId => orgId.HasValue);
+
+            var resolvedRecipients = await ResolveRecipientsAsync(
+                organizationIds,
+                requestedUserIds,
+                fallbackOrganizationId,
+                cancellationToken);
+
+            var replacement = resolvedRecipients
+                .Select(recipient => BuildRecipient(notification.Id, recipient, currentUserId))
+                .ToList();
+
+            await _notificationRepository.ReplaceRecipientsAsync(
+                notification.Id,
+                replacement,
+                currentUserId,
+                DateTime.UtcNow,
+                cancellationToken);
+
+            var senderName = await ResolveDisplayNameAsync(notification.SenderUserId, cancellationToken);
+            var refreshed = await _notificationRepository.GetByIdWithDetailsAsync(notification.Id, cancellationToken);
+            return MapToDto(refreshed ?? notification, currentUserId, senderName);
+        }
+
+        var summary = await _notificationRepository.GetByIdWithDetailsAsync(notification.Id, cancellationToken);
+        var currentSenderName = await ResolveDisplayNameAsync(notification.SenderUserId, cancellationToken);
+        return MapToDto(summary ?? notification, currentUserId, currentSenderName);
+    }
+
+    public async Task<NotificationDto> CancelNotificationAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var currentUserId = _currentUserService.UserId;
+        if (currentUserId == Guid.Empty)
+            throw new UnauthorizedAccessException("کاربر معتبر نیست.");
+
+        var notification = await _notificationRepository.GetByIdWithDetailsAsync(id, cancellationToken);
+        if (notification == null)
+            throw new KeyNotFoundException("پیام یافت نشد.");
+
+        var isSender = notification.SenderUserId == currentUserId;
+        var isSystemAdmin = _currentUserService.IsInRole("SystemAdmin");
+        if (!isSender && !isSystemAdmin)
+            throw new UnauthorizedAccessException("تنها فرستنده پیام یا مدیر سیستم می‌تواند پیام را لغو کند.");
+
+        if (notification.Status == PublicationStatus.Deactivated)
+            throw new InvalidOperationException("این پیام قبلاً لغو شده است.");
+
+        notification.Status = PublicationStatus.Deactivated;
+        notification.UpdatedAtUtc = DateTime.UtcNow;
+        notification.UpdatedByUserId = currentUserId;
+
+        await _notificationRepository.UpdateAsync(notification, cancellationToken);
+
+        var senderName = await ResolveDisplayNameAsync(notification.SenderUserId, cancellationToken);
+        return MapToDto(notification, currentUserId, senderName);
     }
 
     public async Task<IReadOnlyList<NotificationDto>> GetActiveInboxAsync(CancellationToken cancellationToken = default)
@@ -143,7 +241,7 @@ public class NotificationService : INotificationService
         var nowUtc = DateTime.UtcNow;
         var notifications = await _notificationRepository.GetActiveInboxForUserAsync(currentUserId, nowUtc, cancellationToken);
 
-        return notifications.Select(n => MapToDto(n, currentUserId)).ToList();
+        return await MapListAsync(notifications, currentUserId, cancellationToken);
     }
 
     public async Task<IReadOnlyList<NotificationDto>> GetHistoryAsync(CancellationToken cancellationToken = default)
@@ -154,7 +252,7 @@ public class NotificationService : INotificationService
 
         var notifications = await _notificationRepository.GetHistoryForUserAsync(currentUserId, cancellationToken);
 
-        return notifications.Select(n => MapToDto(n, currentUserId)).ToList();
+        return await MapListAsync(notifications, currentUserId, cancellationToken);
     }
 
     public async Task<IReadOnlyList<NotificationDto>> GetSentAsync(CancellationToken cancellationToken = default)
@@ -165,7 +263,7 @@ public class NotificationService : INotificationService
 
         var notifications = await _notificationRepository.GetSentByUserAsync(currentUserId, cancellationToken);
 
-        return notifications.Select(n => MapToDto(n, currentUserId)).ToList();
+        return await MapListAsync(notifications, currentUserId, cancellationToken);
     }
 
     public async Task<NotificationDto?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
@@ -186,7 +284,52 @@ public class NotificationService : INotificationService
             throw new UnauthorizedAccessException("شما دسترسی به مشاهده این پیام را ندارید.");
         }
 
-        return MapToDto(notification, currentUserId);
+        var senderName = await ResolveDisplayNameAsync(notification.SenderUserId, cancellationToken);
+        return MapToDto(notification, currentUserId, senderName);
+    }
+
+    public async Task<NotificationStatisticsDto> GetStatisticsAsync(CancellationToken cancellationToken = default)
+    {
+        var currentUserId = _currentUserService.UserId;
+        if (currentUserId == Guid.Empty)
+            throw new UnauthorizedAccessException("کاربر معتبر نیست.");
+
+        var notifications = await _notificationRepository.GetSentByUserAsync(currentUserId, cancellationToken);
+        var nowUtc = DateTime.UtcNow;
+
+        var sent = notifications
+            .Where(n => n.Status == PublicationStatus.Published && n.PublishStartAtUtc <= nowUtc)
+            .ToList();
+        var scheduled = notifications
+            .Where(n => n.Status == PublicationStatus.Published && n.PublishStartAtUtc > nowUtc)
+            .ToList();
+        var drafts = notifications.Where(n => n.Status == PublicationStatus.Draft).ToList();
+        var cancelled = notifications.Where(n => n.Status == PublicationStatus.Deactivated).ToList();
+
+        var delivered = sent.Where(n => n.Recipients.Any(r => !r.IsDeleted)).ToList();
+
+        return new NotificationStatisticsDto
+        {
+            SentMessages = sent.Count,
+            UnsentMessages = scheduled.Count + drafts.Count,
+            ReadMessages = delivered.Count(n => n.Recipients.Where(r => !r.IsDeleted).All(r => r.IsRead)),
+            UnreadMessages = delivered.Count(n => n.Recipients.Where(r => !r.IsDeleted).Any(r => !r.IsRead)),
+            DraftMessages = drafts.Count,
+            ScheduledMessages = scheduled.Count,
+            CancelledMessages = cancelled.Count,
+            TotalRecipients = delivered.Sum(n => n.Recipients.Count(r => !r.IsDeleted)),
+            ReadRecipients = delivered.Sum(n => n.Recipients.Count(r => !r.IsDeleted && r.IsRead)),
+            AcknowledgedRecipients = delivered.Sum(n => n.Recipients.Count(r => !r.IsDeleted && r.IsAcknowledged))
+        };
+    }
+
+    public async Task<int> GetUnreadCountAsync(CancellationToken cancellationToken = default)
+    {
+        var currentUserId = _currentUserService.UserId;
+        if (currentUserId == Guid.Empty)
+            throw new UnauthorizedAccessException("کاربر معتبر نیست.");
+
+        return await _notificationRepository.CountUnreadForUserAsync(currentUserId, DateTime.UtcNow, cancellationToken);
     }
 
     public async Task MarkAsReadAsync(Guid id, CancellationToken cancellationToken = default)
@@ -282,12 +425,9 @@ public class NotificationService : INotificationService
         var isSender = notification.SenderUserId == currentUserId;
         var isTargetRecipient = notification.Recipients.Any(r => r.RecipientUserId == currentUserId);
 
-        // Authorization: Current user must be either the original notification sender replying to a target recipient,
-        // or the target recipient replying in their thread.
-        Guid threadRecipientUserId;
+        var threadRecipientUserId = Guid.Empty;
         if (isSender)
         {
-            // Original sender replying in a recipient's thread
             if (request.TargetRecipientUserId == Guid.Empty)
                 throw new ArgumentException("گیرنده هدف پاسخ باید مشخص شود.", nameof(request.TargetRecipientUserId));
 
@@ -298,7 +438,6 @@ public class NotificationService : INotificationService
         }
         else if (isTargetRecipient)
         {
-            // Recipient replying to sender
             threadRecipientUserId = currentUserId;
         }
         else
@@ -345,12 +484,10 @@ public class NotificationService : INotificationService
         Guid threadRecipientUserId;
         if (isSender)
         {
-            // Original sender looking at recipient's thread
             threadRecipientUserId = targetRecipientUserId != Guid.Empty ? targetRecipientUserId : currentUserId;
         }
         else
         {
-            // Recipient can ONLY look at their own thread
             threadRecipientUserId = currentUserId;
         }
 
@@ -381,17 +518,41 @@ public class NotificationService : INotificationService
             throw new UnauthorizedAccessException("تنها فرستنده پیام یا مدیر سیستم می‌تواند وضعیت گیرندگان را مشاهده کند.");
 
         var recipients = await _notificationRepository.GetRecipientsAsync(notificationId, cancellationToken);
+        var userIds = recipients.Select(r => r.RecipientUserId).Distinct().ToList();
+        var organizationIds = recipients
+            .Where(r => r.RecipientOrganizationId.HasValue)
+            .Select(r => r.RecipientOrganizationId!.Value)
+            .Distinct()
+            .ToList();
 
-        return recipients.Select(r => new NotificationRecipientDto
+        var profiles = await _recipientDirectory.GetUserProfilesAsync(userIds, cancellationToken);
+        var organizations = await _recipientDirectory.GetOrganizationsAsync(organizationIds, cancellationToken);
+
+        return recipients.Select(r =>
         {
-            Id = r.Id,
-            NotificationId = r.NotificationId,
-            RecipientUserId = r.RecipientUserId,
-            RecipientOrganizationId = r.RecipientOrganizationId,
-            IsRead = r.IsRead,
-            ReadAtUtc = r.ReadAtUtc,
-            IsAcknowledged = r.IsAcknowledged,
-            AcknowledgedAtUtc = r.AcknowledgedAtUtc
+            var profile = profiles.TryGetValue(r.RecipientUserId, out var foundProfile) ? foundProfile : null;
+            string? organizationName = null;
+            if (r.RecipientOrganizationId.HasValue
+                && organizations.TryGetValue(r.RecipientOrganizationId.Value, out var organization))
+            {
+                organizationName = organization.Name;
+            }
+
+            return new NotificationRecipientDto
+            {
+                Id = r.Id,
+                NotificationId = r.NotificationId,
+                RecipientUserId = r.RecipientUserId,
+                RecipientName = string.IsNullOrWhiteSpace(profile?.DisplayName)
+                    ? UnknownUserDisplayName
+                    : profile!.DisplayName,
+                RecipientOrganizationId = r.RecipientOrganizationId,
+                RecipientOrganizationName = organizationName,
+                IsRead = r.IsRead,
+                ReadAtUtc = r.ReadAtUtc,
+                IsAcknowledged = r.IsAcknowledged,
+                AcknowledgedAtUtc = r.AcknowledgedAtUtc
+            };
         }).ToList();
     }
 
@@ -516,14 +677,142 @@ public class NotificationService : INotificationService
         }
     }
 
-    private static NotificationDto MapToDto(Domain.Entities.Notification notification, Guid currentUserId)
+    private static void ValidateContent(string title, string message, MessageType type, MessagePriority priority)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+            throw new ArgumentException("عنوان پیام نمی‌تواند خالی باشد.", nameof(title));
+
+        if (string.IsNullOrWhiteSpace(message))
+            throw new ArgumentException("متن پیام نمی‌تواند خالی باشد.", nameof(message));
+
+        if (!Enum.IsDefined(typeof(MessageType), type))
+            throw new ArgumentException("نوع پیام معتبر نیست.", nameof(type));
+
+        if (!Enum.IsDefined(typeof(MessagePriority), priority))
+            throw new ArgumentException("اولویت پیام معتبر نیست.", nameof(priority));
+    }
+
+    private async Task<IReadOnlyList<ResolvedRecipient>> ResolveRecipientsAsync(
+        IReadOnlyCollection<Guid> organizationIds,
+        IReadOnlyCollection<Guid> recipientUserIds,
+        Guid? fallbackOrganizationId,
+        CancellationToken cancellationToken)
+    {
+        var resolved = new Dictionary<Guid, Guid?>();
+
+        if (organizationIds.Count > 0)
+        {
+            var organizations = await _recipientDirectory.GetOrganizationsAsync(organizationIds, cancellationToken);
+
+            foreach (var organizationId in organizationIds)
+            {
+                if (!organizations.TryGetValue(organizationId, out var organization))
+                    throw new ArgumentException("مرکز گیرنده انتخابی یافت نشد یا حذف شده است.");
+
+                if (!organization.IsActive)
+                    throw new ArgumentException($"مرکز «{organization.Name}» غیرفعال است و قابل انتخاب نیست.");
+
+                if (organization.ActiveManagerUserIds.Count == 0)
+                    throw new ArgumentException($"برای مرکز «{organization.Name}» مدیر فعالی ثبت نشده است.");
+
+                foreach (var managerUserId in organization.ActiveManagerUserIds)
+                {
+                    resolved[managerUserId] = organizationId;
+                }
+            }
+        }
+
+        if (recipientUserIds.Count > 0)
+        {
+            var profiles = await _recipientDirectory.GetUserProfilesAsync(recipientUserIds, cancellationToken);
+
+            foreach (var userId in recipientUserIds)
+            {
+                if (!profiles.TryGetValue(userId, out var profile))
+                    throw new ArgumentException("گیرنده انتخابی در سامانه یافت نشد یا حذف شده است.");
+
+                if (!profile.IsActive)
+                    throw new ArgumentException("گیرنده انتخابی غیرفعال است و قابل انتخاب نیست.");
+
+                if (!resolved.ContainsKey(userId))
+                    resolved[userId] = profile.OrganizationId ?? fallbackOrganizationId;
+            }
+        }
+
+        if (resolved.Count == 0)
+            throw new ArgumentException("حداقل یک گیرنده فعال برای پیام باید مشخص شود.");
+
+        return resolved
+            .Select(pair => new ResolvedRecipient(pair.Key, pair.Value))
+            .ToList();
+    }
+
+    private static NotificationRecipient BuildRecipient(Guid notificationId, ResolvedRecipient recipient, Guid createdByUserId)
+    {
+        return new NotificationRecipient
+        {
+            Id = Guid.NewGuid(),
+            NotificationId = notificationId,
+            RecipientUserId = recipient.UserId,
+            RecipientOrganizationId = recipient.OrganizationId,
+            IsRead = false,
+            IsAcknowledged = false,
+            CreatedAtUtc = DateTime.UtcNow,
+            CreatedByUserId = createdByUserId
+        };
+    }
+
+    private static List<Guid> NormalizeIds(IEnumerable<Guid>? ids)
+    {
+        return ids == null
+            ? new List<Guid>()
+            : ids.Where(id => id != Guid.Empty).Distinct().ToList();
+    }
+
+    private async Task<string> ResolveDisplayNameAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        var profiles = await _recipientDirectory.GetUserProfilesAsync(new[] { userId }, cancellationToken);
+        if (profiles.TryGetValue(userId, out var profile) && !string.IsNullOrWhiteSpace(profile.DisplayName))
+            return profile.DisplayName;
+
+        return UnknownUserDisplayName;
+    }
+
+    private async Task<IReadOnlyList<NotificationDto>> MapListAsync(
+        IReadOnlyList<Domain.Entities.Notification> notifications,
+        Guid currentUserId,
+        CancellationToken cancellationToken)
+    {
+        if (notifications.Count == 0)
+            return Array.Empty<NotificationDto>();
+
+        var senderIds = notifications.Select(n => n.SenderUserId).Distinct().ToList();
+        var profiles = await _recipientDirectory.GetUserProfilesAsync(senderIds, cancellationToken);
+
+        return notifications.Select(notification =>
+        {
+            var senderName = profiles.TryGetValue(notification.SenderUserId, out var profile)
+                             && !string.IsNullOrWhiteSpace(profile.DisplayName)
+                ? profile.DisplayName
+                : UnknownUserDisplayName;
+
+            return MapToDto(notification, currentUserId, senderName);
+        }).ToList();
+    }
+
+    private static NotificationDto MapToDto(
+        Domain.Entities.Notification notification,
+        Guid currentUserId,
+        string senderName)
     {
         var recipientRecord = notification.Recipients.FirstOrDefault(r => r.RecipientUserId == currentUserId);
+        var activeRecipients = notification.Recipients.Where(r => !r.IsDeleted).ToList();
 
         return new NotificationDto
         {
             Id = notification.Id,
             SenderUserId = notification.SenderUserId,
+            SenderName = senderName,
             SenderOrganizationId = notification.SenderOrganizationId,
             Title = notification.Title,
             Message = notification.Message,
@@ -537,6 +826,9 @@ public class NotificationService : INotificationService
             ReadAtUtc = recipientRecord?.ReadAtUtc,
             IsAcknowledged = recipientRecord?.IsAcknowledged,
             AcknowledgedAtUtc = recipientRecord?.AcknowledgedAtUtc,
+            RecipientCount = activeRecipients.Count,
+            ReadCount = activeRecipients.Count(r => r.IsRead),
+            AcknowledgedCount = activeRecipients.Count(r => r.IsAcknowledged),
             CreatedAtUtc = notification.CreatedAtUtc
         };
     }
@@ -553,4 +845,6 @@ public class NotificationService : INotificationService
             CreatedAtUtc = permission.CreatedAtUtc
         };
     }
+
+    private sealed record ResolvedRecipient(Guid UserId, Guid? OrganizationId);
 }
