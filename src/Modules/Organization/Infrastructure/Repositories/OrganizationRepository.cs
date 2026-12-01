@@ -29,6 +29,17 @@ public class OrganizationRepository : IOrganizationRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<OrganizationIdentitySnapshot>> GetIdentitySnapshotsAsync(
+        Guid? excludeId = null,
+        CancellationToken cancellationToken = default)
+    {
+        return await _dbContext.Organizations
+            .AsNoTracking()
+            .Where(x => !x.IsDeleted && (!excludeId.HasValue || x.Id != excludeId.Value))
+            .Select(x => new OrganizationIdentitySnapshot(x.Id, x.Name, x.Code, x.Phone))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task AddAsync(Domain.Entities.Organization organization, CancellationToken cancellationToken = default)
     {
         await _dbContext.Organizations.AddAsync(organization, cancellationToken);
@@ -36,7 +47,24 @@ public class OrganizationRepository : IOrganizationRepository
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken = default)
     {
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (IsUniqueConstraintViolation(ex))
+        {
+            throw new ArgumentException(
+                "نام، کد یا شماره تماس مرکز با مرکز دیگری یکسان است.",
+                ex);
+        }
+    }
+
+    private static bool IsUniqueConstraintViolation(DbUpdateException exception)
+    {
+        var message = exception.InnerException?.Message ?? exception.Message;
+        return message.Contains("IX_Organizations_Name", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("IX_Organizations_Code", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("IX_Organizations_Phone", StringComparison.OrdinalIgnoreCase);
     }
 
     public async Task<int> CountAsync(CancellationToken cancellationToken = default)

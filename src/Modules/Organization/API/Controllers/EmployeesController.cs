@@ -212,6 +212,239 @@ public class EmployeesController : ControllerBase
         }
     }
 
+    [HttpGet("{employeeId:guid}")]
+    [Authorize(Roles = "CenterManager,SystemAdmin")]
+    [ProducesResponseType(typeof(EmployeeDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetEmployeeById(
+        [FromRoute] Guid employeeId,
+        CancellationToken cancellationToken)
+    {
+        var userId = ResolveCurrentUserId();
+        if (!userId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        try
+        {
+            var result = await _employeeIdentityService.GetEmployeeByIdAsync(
+                employeeId,
+                _currentUserService.IsInRole("SystemAdmin"),
+                _currentUserService.OrganizationId,
+                cancellationToken);
+
+            return result == null ? NotFound() : Ok(result);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Status = StatusCodes.Status404NotFound,
+                Title = "یافت نشد",
+                Detail = ex.Message
+            });
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "ورودی نامعتبر",
+                Detail = ex.Message
+            });
+        }
+    }
+
+    [HttpPut("{employeeId:guid}")]
+    [Consumes("multipart/form-data")]
+    [Authorize(Roles = "CenterManager,SystemAdmin")]
+    [ProducesResponseType(typeof(EmployeeDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> UpdateEmployee(
+        [FromRoute] Guid employeeId,
+        [FromForm] UpdateEmployeeRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (request == null)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "ورودی نامعتبر",
+                Detail = "درخواست ارسال شده معتبر نمی‌باشد."
+            });
+        }
+
+        var userId = ResolveCurrentUserId();
+        if (!userId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        try
+        {
+            var result = await _employeeIdentityService.UpdateEmployeeAsync(
+                employeeId,
+                request,
+                userId.Value,
+                _currentUserService.IsInRole("SystemAdmin"),
+                _currentUserService.OrganizationId,
+                cancellationToken);
+
+            return Ok(result);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Status = StatusCodes.Status404NotFound,
+                Title = "یافت نشد",
+                Detail = ex.Message
+            });
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "خطای اعتبارسنجی",
+                Detail = ex.Message
+            });
+        }
+    }
+
+    [HttpPost("{employeeId:guid}/activate")]
+    [Authorize(Roles = "CenterManager,SystemAdmin")]
+    [ProducesResponseType(typeof(EmployeeDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> ActivateEmployee(
+        [FromRoute] Guid employeeId,
+        CancellationToken cancellationToken)
+        => SetEmployeeStatus(employeeId, true, cancellationToken);
+
+    [HttpPost("{employeeId:guid}/deactivate")]
+    [Authorize(Roles = "CenterManager,SystemAdmin")]
+    [ProducesResponseType(typeof(EmployeeDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public Task<IActionResult> DeactivateEmployee(
+        [FromRoute] Guid employeeId,
+        CancellationToken cancellationToken)
+        => SetEmployeeStatus(employeeId, false, cancellationToken);
+
+    [HttpDelete("{employeeId:guid}")]
+    [Authorize(Roles = "CenterManager,SystemAdmin")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DeleteEmployee(
+        [FromRoute] Guid employeeId,
+        CancellationToken cancellationToken)
+    {
+        var userId = ResolveCurrentUserId();
+        if (!userId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        try
+        {
+            await _employeeIdentityService.DeleteEmployeeAsync(
+                employeeId,
+                userId.Value,
+                _currentUserService.IsInRole("SystemAdmin"),
+                _currentUserService.OrganizationId,
+                cancellationToken);
+
+            return NoContent();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Status = StatusCodes.Status404NotFound,
+                Title = "یافت نشد",
+                Detail = ex.Message
+            });
+        }
+    }
+
+    private async Task<IActionResult> SetEmployeeStatus(
+        Guid employeeId,
+        bool isActive,
+        CancellationToken cancellationToken)
+    {
+        var userId = ResolveCurrentUserId();
+        if (!userId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        try
+        {
+            var result = await _employeeIdentityService.SetEmployeeActiveAsync(
+                employeeId,
+                isActive,
+                userId.Value,
+                _currentUserService.IsInRole("SystemAdmin"),
+                _currentUserService.OrganizationId,
+                cancellationToken);
+
+            return Ok(result);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Status = StatusCodes.Status404NotFound,
+                Title = "یافت نشد",
+                Detail = ex.Message
+            });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "خطای کسب و کار",
+                Detail = ex.Message
+            });
+        }
+    }
+
+    private Guid? ResolveCurrentUserId()
+    {
+        if (_currentUserService.UserId != Guid.Empty)
+        {
+            return _currentUserService.UserId;
+        }
+
+        var claim = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        return Guid.TryParse(claim, out var userId) ? userId : null;
+    }
+
     [HttpGet("{employeeId:guid}/profile-image")]
     [Authorize(Roles = "CenterManager,SystemAdmin,Employee")]
     [ProducesResponseType(StatusCodes.Status200OK)]

@@ -20,6 +20,13 @@ public class Organization : BaseEntity
 
     public string? ManagerMobile { get; set; }
     public bool IsActive { get; set; }
+
+    /// <summary>
+    /// Reason recorded when a system administrator deactivates the center.
+    /// Cleared when the center is activated again.
+    /// </summary>
+    public string? DeactivationReason { get; set; }
+
     public OrganizationType OrganizationType { get; set; }
     public OrganizationType Type { get => OrganizationType; set => OrganizationType = value; }
 

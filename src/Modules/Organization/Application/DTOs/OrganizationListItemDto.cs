@@ -10,7 +10,14 @@ public class OrganizationListItemDto
     public OrganizationType OrganizationType { get; set; }
     public string? ManagerFullName { get; set; }
     public string? ManagerMobile { get; set; }
+    public Guid? ManagerUserId { get; set; }
+    /// <summary>
+    /// True only when the registered manager mobile belongs to an active
+    /// CenterManager account belonging to this organization.
+    /// </summary>
+    public bool IsManagerLoginEnabled { get; set; }
     public string? CenterPhone { get; set; }
     public bool IsActive { get; set; }
+    public string? DeactivationReason { get; set; }
     public DateTime CreatedAtUtc { get; set; }
 }
