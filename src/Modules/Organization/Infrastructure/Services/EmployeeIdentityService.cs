@@ -399,4 +399,365 @@ public class EmployeeIdentityService : IEmployeeIdentityService
             FileName = employee.ProfileImageFileName
         };
     }
+
+    public async Task<EmployeeDto?> GetEmployeeByIdAsync(
+        Guid employeeId,
+        bool isSystemAdmin,
+        Guid? userOrganizationId,
+        CancellationToken cancellationToken = default)
+    {
+        if (employeeId == Guid.Empty)
+        {
+            throw new ArgumentException("شناسه کارمند الزامی است.", nameof(employeeId));
+        }
+
+        var employee = await _organizationDbContext.Employees
+            .AsNoTracking()
+            .FirstOrDefaultAsync(e => e.Id == employeeId && !e.IsDeleted, cancellationToken);
+
+        if (employee == null)
+        {
+            throw new KeyNotFoundException("کارمند مورد نظر یافت نشد.");
+        }
+
+        EnsureOrganizationAccess(employee.OrganizationId, isSystemAdmin, userOrganizationId);
+
+        var user = await _identityDbContext.Users
+            .AsNoTracking()
+            .FirstOrDefaultAsync(u => u.Id == employee.UserId && !u.IsDeleted, cancellationToken);
+
+        return MapEmployee(employee, user);
+    }
+
+    public async Task<EmployeeDto> UpdateEmployeeAsync(
+        Guid employeeId,
+        UpdateEmployeeRequest request,
+        Guid currentUserId,
+        bool isSystemAdmin,
+        Guid? userOrganizationId,
+        CancellationToken cancellationToken = default)
+    {
+        if (request == null)
+        {
+            throw new ArgumentNullException(nameof(request));
+        }
+
+        var employee = await _organizationDbContext.Employees
+            .FirstOrDefaultAsync(e => e.Id == employeeId && !e.IsDeleted, cancellationToken);
+
+        if (employee == null)
+        {
+            throw new KeyNotFoundException("کارمند مورد نظر یافت نشد.");
+        }
+
+        EnsureOrganizationAccess(employee.OrganizationId, isSystemAdmin, userOrganizationId);
+
+        string trimmedPersonnelCode = OrganizationValueNormalizer.NormalizeCode(request.PersonnelCode);
+        string trimmedNationalCode = OrganizationValueNormalizer.NormalizeCode(request.NationalCode);
+
+        if (string.IsNullOrWhiteSpace(trimmedPersonnelCode))
+        {
+            throw new ArgumentException("کد پرسنلی الزامی است.", nameof(request.PersonnelCode));
+        }
+
+        if (string.IsNullOrWhiteSpace(trimmedNationalCode) || trimmedNationalCode.Length != 10)
+        {
+            throw new ArgumentException("کد ملی باید ۱۰ رقم باشد.", nameof(request.NationalCode));
+        }
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        if (request.BirthDate >= today)
+        {
+            throw new ArgumentException("تاریخ تولد باید در گذشته باشد.", nameof(request.BirthDate));
+        }
+
+        if (request.HireDate < request.BirthDate)
+        {
+            throw new ArgumentException("تاریخ استخدام نمی‌تواند قبل از تاریخ تولد باشد.", nameof(request.HireDate));
+        }
+
+        var duplicateNationalCode = await _organizationDbContext.Employees
+            .AnyAsync(e => e.Id != employeeId &&
+                           !e.IsDeleted &&
+                           e.NationalCode == trimmedNationalCode, cancellationToken);
+
+        if (duplicateNationalCode)
+        {
+            throw new ArgumentException("کد ملی وارد شده تکراری است.", nameof(request.NationalCode));
+        }
+
+        var duplicatePersonnelCode = await _organizationDbContext.Employees
+            .AnyAsync(e => e.Id != employeeId &&
+                           !e.IsDeleted &&
+                           e.OrganizationId == employee.OrganizationId &&
+                           e.PersonnelCode == trimmedPersonnelCode, cancellationToken);
+
+        if (duplicatePersonnelCode)
+        {
+            throw new ArgumentException("کد پرسنلی در این سازمان تکراری است.", nameof(request.PersonnelCode));
+        }
+
+        byte[]? newImageData = null;
+        string? newImageContentType = null;
+        string? newImageFileName = null;
+
+        if (request.ProfileImage != null && request.ProfileImage.Length > 0)
+        {
+            await ProfileImageValidator.ValidateAsync(request.ProfileImage, cancellationToken);
+            using var stream = new MemoryStream();
+            await request.ProfileImage.CopyToAsync(stream, cancellationToken);
+            newImageData = stream.ToArray();
+            newImageContentType = request.ProfileImage.ContentType;
+            newImageFileName = Path.GetFileName(request.ProfileImage.FileName);
+        }
+
+        var user = await _identityDbContext.Users
+            .FirstOrDefaultAsync(u => u.Id == employee.UserId && !u.IsDeleted, cancellationToken);
+
+        if (user == null)
+        {
+            throw new InvalidOperationException("حساب کاربری کارمند یافت نشد.");
+        }
+
+        var now = DateTime.UtcNow;
+
+        employee.PersonnelCode = trimmedPersonnelCode;
+        employee.NationalCode = trimmedNationalCode;
+        employee.BirthDate = request.BirthDate;
+        employee.HireDate = request.HireDate;
+        employee.IsActive = request.IsActive;
+        employee.UpdatedAtUtc = now;
+        employee.UpdatedByUserId = currentUserId;
+
+        if (newImageData != null)
+        {
+            employee.ProfileImage = newImageData;
+            employee.ProfileImageContentType = newImageContentType;
+            employee.ProfileImageFileName = newImageFileName;
+        }
+        else if (request.RemoveProfileImage)
+        {
+            employee.ProfileImage = null;
+            employee.ProfileImageContentType = null;
+            employee.ProfileImageFileName = null;
+        }
+
+        user.Gender = string.IsNullOrWhiteSpace(request.Gender) ? null : request.Gender.Trim();
+        user.IsActive = request.IsActive;
+        user.UpdatedAtUtc = now;
+        user.UpdatedByUserId = currentUserId;
+
+        await using var transaction = await BeginSharedTransactionAsync(cancellationToken);
+        try
+        {
+            await _organizationDbContext.SaveChangesAsync(cancellationToken);
+            await _identityDbContext.SaveChangesAsync(cancellationToken);
+            if (transaction != null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+        }
+        catch
+        {
+            if (transaction != null)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+            }
+            throw;
+        }
+        finally
+        {
+            if (transaction != null)
+            {
+                _identityDbContext.Database.UseTransaction(null);
+            }
+        }
+
+        return MapEmployee(employee, user);
+    }
+
+    public async Task<EmployeeDto> SetEmployeeActiveAsync(
+        Guid employeeId,
+        bool isActive,
+        Guid currentUserId,
+        bool isSystemAdmin,
+        Guid? userOrganizationId,
+        CancellationToken cancellationToken = default)
+    {
+        var employee = await _organizationDbContext.Employees
+            .FirstOrDefaultAsync(e => e.Id == employeeId && !e.IsDeleted, cancellationToken);
+
+        if (employee == null)
+        {
+            throw new KeyNotFoundException("کارمند مورد نظر یافت نشد.");
+        }
+
+        EnsureOrganizationAccess(employee.OrganizationId, isSystemAdmin, userOrganizationId);
+
+        var user = await _identityDbContext.Users
+            .FirstOrDefaultAsync(u => u.Id == employee.UserId && !u.IsDeleted, cancellationToken);
+
+        if (user == null)
+        {
+            throw new InvalidOperationException("حساب کاربری کارمند یافت نشد.");
+        }
+
+        var now = DateTime.UtcNow;
+        employee.IsActive = isActive;
+        employee.UpdatedAtUtc = now;
+        employee.UpdatedByUserId = currentUserId;
+        user.IsActive = isActive;
+        user.UpdatedAtUtc = now;
+        user.UpdatedByUserId = currentUserId;
+
+        await using var transaction = await BeginSharedTransactionAsync(cancellationToken);
+        try
+        {
+            await _organizationDbContext.SaveChangesAsync(cancellationToken);
+            await _identityDbContext.SaveChangesAsync(cancellationToken);
+            if (transaction != null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+        }
+        catch
+        {
+            if (transaction != null)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+            }
+            throw;
+        }
+        finally
+        {
+            if (transaction != null)
+            {
+                _identityDbContext.Database.UseTransaction(null);
+            }
+        }
+
+        return MapEmployee(employee, user);
+    }
+
+    public async Task DeleteEmployeeAsync(
+        Guid employeeId,
+        Guid currentUserId,
+        bool isSystemAdmin,
+        Guid? userOrganizationId,
+        CancellationToken cancellationToken = default)
+    {
+        var employee = await _organizationDbContext.Employees
+            .FirstOrDefaultAsync(e => e.Id == employeeId && !e.IsDeleted, cancellationToken);
+
+        if (employee == null)
+        {
+            throw new KeyNotFoundException("کارمند مورد نظر یافت نشد.");
+        }
+
+        EnsureOrganizationAccess(employee.OrganizationId, isSystemAdmin, userOrganizationId);
+
+        var user = await _identityDbContext.Users
+            .FirstOrDefaultAsync(u => u.Id == employee.UserId && !u.IsDeleted, cancellationToken);
+
+        var now = DateTime.UtcNow;
+        employee.IsDeleted = true;
+        employee.DeletedAtUtc = now;
+        employee.DeletedByUserId = currentUserId;
+        employee.UpdatedAtUtc = now;
+        employee.UpdatedByUserId = currentUserId;
+
+        if (user != null)
+        {
+            user.IsDeleted = true;
+            user.DeletedAtUtc = now;
+            user.DeletedByUserId = currentUserId;
+            user.IsActive = false;
+        }
+
+        await using var transaction = await BeginSharedTransactionAsync(cancellationToken);
+        try
+        {
+            await _organizationDbContext.SaveChangesAsync(cancellationToken);
+            await _identityDbContext.SaveChangesAsync(cancellationToken);
+            if (transaction != null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+        }
+        catch
+        {
+            if (transaction != null)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+            }
+            throw;
+        }
+        finally
+        {
+            if (transaction != null)
+            {
+                _identityDbContext.Database.UseTransaction(null);
+            }
+        }
+    }
+
+    private static void EnsureOrganizationAccess(
+        Guid employeeOrganizationId,
+        bool isSystemAdmin,
+        Guid? userOrganizationId)
+    {
+        if (isSystemAdmin)
+        {
+            return;
+        }
+
+        if (!userOrganizationId.HasValue ||
+            userOrganizationId.Value == Guid.Empty ||
+            userOrganizationId.Value != employeeOrganizationId)
+        {
+            throw new UnauthorizedAccessException("شما دسترسی به این کارمند را ندارید.");
+        }
+    }
+
+    private async Task<IDbContextTransaction?> BeginSharedTransactionAsync(CancellationToken cancellationToken)
+    {
+        if (!_organizationDbContext.Database.IsRelational() || !_identityDbContext.Database.IsRelational())
+        {
+            return null;
+        }
+
+        await _organizationDbContext.Database.OpenConnectionAsync(cancellationToken);
+        var connection = _organizationDbContext.Database.GetDbConnection();
+        var transaction = await _organizationDbContext.Database.BeginTransactionAsync(cancellationToken);
+
+        _identityDbContext.Database.SetDbConnection(connection);
+        _identityDbContext.Database.UseTransaction(transaction.GetDbTransaction());
+
+        return transaction;
+    }
+
+    private static EmployeeDto MapEmployee(Employee employee, User? user)
+    {
+        return new EmployeeDto
+        {
+            Id = employee.Id,
+            UserId = employee.UserId,
+            OrganizationId = employee.OrganizationId,
+            FirstName = user?.FirstName ?? string.Empty,
+            LastName = user?.LastName ?? string.Empty,
+            PhoneNumber = user?.PhoneNumber ?? string.Empty,
+            Email = user?.Email,
+            PersonnelCode = employee.PersonnelCode,
+            NationalCode = employee.NationalCode,
+            BirthDate = employee.BirthDate,
+            HireDate = employee.HireDate,
+            Gender = user?.Gender,
+            IsActive = employee.IsActive,
+            ProfileImageUrl = employee.ProfileImage != null
+                ? $"/api/organizations/employees/{employee.Id}/profile-image"
+                : null,
+            CreatedAtUtc = employee.CreatedAtUtc,
+            CreatedByUserId = employee.CreatedByUserId
+        };
+    }
 }
