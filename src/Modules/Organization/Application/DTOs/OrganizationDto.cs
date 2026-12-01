@@ -16,7 +16,22 @@ public class OrganizationDto
     public string? ManagerLastName { get; set; }
 
     public string? ManagerMobile { get; set; }
+
+    /// <summary>Identity user id of the center manager, when an account exists.</summary>
+    public Guid? ManagerUserId { get; set; }
+
+    /// <summary>
+    /// True only when a manager account exists for the registered mobile number,
+    /// is active, and still carries the CenterManager role.
+    /// </summary>
+    public bool IsManagerLoginEnabled { get; set; }
+
     public bool IsActive { get; set; }
+
+    /// <summary>Persisted explanation for the last deactivation.</summary>
+    public string? DeactivationReason { get; set; }
+
+    public DateTime? UpdatedAtUtc { get; set; }
 
     public OrganizationType OrganizationType { get; set; }
     public OrganizationType Type { get => OrganizationType; set => OrganizationType = value; }

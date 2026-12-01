@@ -3,6 +3,7 @@ using AriaHR.Modules.Identity.Application.Common;
 using AriaHR.Modules.Identity.Domain.Entities;
 using AriaHR.Modules.Identity.Infrastructure.Persistence;
 using AriaHR.Modules.Organization.Application.DTOs;
+using AriaHR.Modules.Organization.Application.Helpers;
 using AriaHR.Modules.Organization.Application.Services;
 using AriaHR.Modules.Organization.Domain.Enums;
 using AriaHR.Modules.Organization.Infrastructure.Persistence;
@@ -34,14 +35,51 @@ public class OrganizationManagerIdentityService : IOrganizationManagerIdentitySe
             throw new ArgumentNullException(nameof(request));
         }
 
-        if (string.IsNullOrWhiteSpace(request.Name))
+        var normalizedName = OrganizationValueNormalizer.NormalizeName(request.Name);
+        var normalizedCode = OrganizationValueNormalizer.NormalizeCode(request.Code);
+        var normalizedCenterPhone = OrganizationValueNormalizer.NormalizePhone(request.Phone);
+
+        if (string.IsNullOrWhiteSpace(normalizedName))
         {
             throw new ArgumentException("نام سازمان الزامی است.", nameof(request.Name));
         }
 
-        if (string.IsNullOrWhiteSpace(request.Code))
+        if (string.IsNullOrWhiteSpace(normalizedCode))
         {
             throw new ArgumentException("کد سازمان الزامی است.", nameof(request.Code));
+        }
+
+        var existingIdentities = await _organizationDbContext.Organizations
+            .AsNoTracking()
+            .Where(organization => !organization.IsDeleted)
+            .Select(organization => new { organization.Name, organization.Code, organization.Phone })
+            .ToListAsync(cancellationToken);
+
+        if (existingIdentities.Any(organization => string.Equals(
+                OrganizationValueNormalizer.NormalizeName(organization.Name),
+                normalizedName,
+                StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new ArgumentException("مرکزی با این نام قبلاً ثبت شده است.", nameof(request.Name));
+        }
+
+        if (existingIdentities.Any(organization => string.Equals(
+                OrganizationValueNormalizer.NormalizeCode(organization.Code),
+                normalizedCode,
+                StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new ArgumentException("کدی با این مقدار قبلاً برای مرکز دیگری ثبت شده است.", nameof(request.Code));
+        }
+
+        if (!string.IsNullOrWhiteSpace(normalizedCenterPhone) &&
+            existingIdentities.Any(organization =>
+                !string.IsNullOrWhiteSpace(organization.Phone) &&
+                string.Equals(
+                    OrganizationValueNormalizer.NormalizePhone(organization.Phone),
+                    normalizedCenterPhone,
+                    StringComparison.Ordinal)))
+        {
+            throw new ArgumentException("شماره تماس وارد شده قبلاً برای مرکز دیگری ثبت شده است.", nameof(request.Phone));
         }
 
         if (!Enum.IsDefined(typeof(OrganizationType), request.Type))
@@ -133,11 +171,11 @@ public class OrganizationManagerIdentityService : IOrganizationManagerIdentitySe
             var organization = new Domain.Entities.Organization
             {
                 Id = orgId,
-                Name = request.Name.Trim(),
-                Code = request.Code.Trim(),
+                Name = normalizedName,
+                Code = normalizedCode,
                 OrganizationType = request.Type,
                 NationalIdentifier = request.NationalIdentifier?.Trim(),
-                Phone = request.Phone?.Trim(),
+                Phone = normalizedCenterPhone,
                 Address = request.Address?.Trim(),
                 ManagerFirstName = request.ManagerFirstName.Trim(),
                 ManagerLastName = request.ManagerLastName.Trim(),
@@ -250,6 +288,24 @@ public class OrganizationManagerIdentityService : IOrganizationManagerIdentitySe
             if (transaction != null)
             {
                 await transaction.RollbackAsync(cancellationToken);
+            }
+
+            if (ex.InnerException?.Message.Contains("IX_Organizations_Name") == true ||
+                ex.Message.Contains("IX_Organizations_Name"))
+            {
+                throw new ArgumentException("مرکزی با این نام قبلاً ثبت شده است.", nameof(request.Name), ex);
+            }
+
+            if (ex.InnerException?.Message.Contains("IX_Organizations_Code") == true ||
+                ex.Message.Contains("IX_Organizations_Code"))
+            {
+                throw new ArgumentException("کدی با این مقدار قبلاً برای مرکز دیگری ثبت شده است.", nameof(request.Code), ex);
+            }
+
+            if (ex.InnerException?.Message.Contains("IX_Organizations_Phone") == true ||
+                ex.Message.Contains("IX_Organizations_Phone"))
+            {
+                throw new ArgumentException("شماره تماس وارد شده قبلاً برای مرکز دیگری ثبت شده است.", nameof(request.Phone), ex);
             }
 
             if (ex.InnerException?.Message.Contains("IX_Users_PhoneNumber") == true ||

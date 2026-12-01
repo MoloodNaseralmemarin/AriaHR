@@ -15,4 +15,18 @@ public interface IOrganizationRepository
     Task<(int TotalCount, int ActiveCount, int AwaitingCompletionCount)> GetCentersOverviewAsync(CancellationToken cancellationToken = default);
     Task<PagedResult<RecentCenterDto>> GetRecentCentersPagedAsync(int page, int pageSize, CancellationToken cancellationToken = default);
     Task<PagedResult<RecentActivityDto>> GetRecentActivitiesPagedAsync(int page, int pageSize, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Returns the identity fields of all non-deleted organizations except
+    /// <paramref name="excludeId"/>. Used for normalized duplicate validation.
+    /// </summary>
+    Task<IReadOnlyList<OrganizationIdentitySnapshot>> GetIdentitySnapshotsAsync(
+        Guid? excludeId = null,
+        CancellationToken cancellationToken = default);
 }
+
+public sealed record OrganizationIdentitySnapshot(
+    Guid Id,
+    string Name,
+    string Code,
+    string? Phone);

@@ -21,6 +21,9 @@ using AriaHR.Modules.Organization.Application.UseCases.GetTotalOrganizationsCoun
 using AriaHR.Modules.Organization.Infrastructure.UseCases.GetCenterManagerDashboard;
 using AriaHR.Modules.Organization.Application.UseCases.UpdateCenter;
 using AriaHR.Modules.Organization.Application.UseCases.UpdateCenterStatus;
+using AriaHR.Modules.Organization.Application.UseCases.GetOrganizationById;
+using AriaHR.Modules.Organization.Application.UseCases.UpdateOrganization;
+using AriaHR.Modules.Organization.Application.UseCases.UpdateOrganizationStatus;
 using AriaHR.Modules.Organization.Infrastructure.Persistence;
 using AriaHR.Modules.Organization.Infrastructure.Repositories;
 using AriaHR.Modules.Organization.Infrastructure.Services;
@@ -63,6 +66,7 @@ public static class DependencyInjection
         services.AddScoped<IQrCodeRepository, QrCodeRepository>();
         services.AddScoped<IOrganizationManagerIdentityService, OrganizationManagerIdentityService>();
         services.AddScoped<IEmployeeIdentityService, EmployeeIdentityService>();
+        services.AddScoped<IOrganizationLoginLookupService, OrganizationLoginLookupService>();
         services.AddScoped<IEmployeeLookupService, EmployeeLookupService>();
         services.AddScoped<IOrganizationLookupService, OrganizationLookupService>();
         services.AddScoped<IWorkLocationLookupService, WorkLocationLookupService>();
@@ -83,6 +87,9 @@ public static class DependencyInjection
         services.AddScoped<IGetSystemAdminRecentActivitiesUseCase, GetSystemAdminRecentActivitiesUseCase>();
         services.AddScoped<IGetOrganizationsUseCase, GetOrganizationsUseCase>();
         services.AddScoped<IGetOrganizationCentersUseCase, GetOrganizationCentersUseCase>();
+        services.AddScoped<IGetOrganizationByIdUseCase, GetOrganizationByIdUseCase>();
+        services.AddScoped<IUpdateOrganizationUseCase, UpdateOrganizationUseCase>();
+        services.AddScoped<IUpdateOrganizationStatusUseCase, UpdateOrganizationStatusUseCase>();
         services.AddScoped<IUpdateCenterUseCase, UpdateCenterUseCase>();
         services.AddScoped<IUpdateCenterStatusUseCase, UpdateCenterStatusUseCase>();
         services.AddScoped<ICenterManagerDashboardUseCase, GetCenterManagerDashboardUseCase>();
