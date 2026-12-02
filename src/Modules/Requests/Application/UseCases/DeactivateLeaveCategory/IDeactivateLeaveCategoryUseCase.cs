@@ -6,6 +6,7 @@ public interface IDeactivateLeaveCategoryUseCase
 {
     Task<LeaveCategoryDto> ExecuteAsync(
         Guid id,
+        string reason,
         Guid userId,
         Guid userOrganizationId,
         bool isSystemAdmin,

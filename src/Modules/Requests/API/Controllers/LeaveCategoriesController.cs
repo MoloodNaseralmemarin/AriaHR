@@ -390,8 +390,19 @@ public class LeaveCategoriesController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeactivateLeaveCategory(
         [FromRoute] Guid id,
+        [FromBody] DeactivateLeaveCategoryRequest? request,
         CancellationToken cancellationToken)
     {
+        if (request == null || string.IsNullOrWhiteSpace(request.Reason))
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "ورودی نامعتبر",
+                Detail = "دلیل غیرفعال‌سازی دسته‌بندی مرخصی الزامی است."
+            });
+        }
+
         Guid userId = _currentUserService.UserId;
         if (userId == Guid.Empty)
         {
@@ -405,6 +416,7 @@ public class LeaveCategoriesController : ControllerBase
         {
             var result = await _deactivateLeaveCategoryUseCase.ExecuteAsync(
                 id,
+                request.Reason!,
                 userId,
                 userOrgId,
                 isSystemAdmin,

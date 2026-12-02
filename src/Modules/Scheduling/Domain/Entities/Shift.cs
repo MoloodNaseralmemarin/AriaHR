@@ -13,5 +13,14 @@ public class Shift : BaseEntity
     public TimeOnly EndTime { get; set; }
     public bool IsActive { get; set; }
 
+    /// <summary>
+    /// Reason recorded when the shift is deactivated. Preserved across reactivation.
+    /// </summary>
+    public string? DeactivationReason { get; set; }
+
+    public DateTime? DeactivatedAtUtc { get; set; }
+
+    public Guid? DeactivatedByUserId { get; set; }
+
     public ICollection<ShiftAssignment> ShiftAssignments { get; set; } = new List<ShiftAssignment>();
 }

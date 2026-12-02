@@ -1,3 +1,4 @@
+using AriaHR.Shared.Enums;
 using AriaHR.Modules.Organization.Infrastructure.Persistence;
 using AriaHR.Shared.Services;
 using Microsoft.EntityFrameworkCore;
@@ -25,5 +26,21 @@ public class OrganizationLookupService : IOrganizationLookupService
             .Where(o => o.Id == organizationId && !o.IsDeleted)
             .Select(o => o.Name)
             .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<AttendanceMethod> GetAttendanceMethodAsync(Guid organizationId, CancellationToken cancellationToken = default)
+    {
+        if (organizationId == Guid.Empty)
+        {
+            return AttendanceMethod.Both;
+        }
+
+        var method = await _organizationDbContext.Organizations
+            .AsNoTracking()
+            .Where(o => o.Id == organizationId && !o.IsDeleted)
+            .Select(o => (AttendanceMethod?)o.AttendanceMethod)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return method ?? AttendanceMethod.Both;
     }
 }

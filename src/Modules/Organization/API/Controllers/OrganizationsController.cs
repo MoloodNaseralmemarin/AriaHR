@@ -7,6 +7,8 @@ using AriaHR.Modules.Organization.Application.UseCases.GetOrganizationCenters;
 using AriaHR.Modules.Organization.Application.UseCases.GetOrganizations;
 using AriaHR.Modules.Organization.Application.UseCases.UpdateOrganization;
 using AriaHR.Modules.Organization.Application.UseCases.UpdateOrganizationStatus;
+using AriaHR.Shared.Enums;
+using AriaHR.Modules.Organization.Application.Repositories;
 using AriaHR.Modules.Organization.Application.UseCases.GetRecentOrganizations;
 using AriaHR.Modules.Organization.Application.UseCases.GetTotalOrganizationsCount;
 using AriaHR.Shared.Services;
@@ -31,6 +33,7 @@ public class OrganizationsController : ControllerBase
     private readonly IUpdateOrganizationUseCase? _updateOrganizationUseCase;
     private readonly IUpdateOrganizationStatusUseCase? _updateOrganizationStatusUseCase;
     private readonly ICurrentUserService? _currentUserService;
+    private readonly IOrganizationRepository? _organizationRepository;
 
     public OrganizationsController(
         ICreateOrganizationUseCase createOrganizationUseCase,
@@ -42,7 +45,8 @@ public class OrganizationsController : ControllerBase
         ICurrentUserService? currentUserService = null,
         IGetOrganizationByIdUseCase? getOrganizationByIdUseCase = null,
         IUpdateOrganizationUseCase? updateOrganizationUseCase = null,
-        IUpdateOrganizationStatusUseCase? updateOrganizationStatusUseCase = null)
+        IUpdateOrganizationStatusUseCase? updateOrganizationStatusUseCase = null,
+        IOrganizationRepository? organizationRepository = null)
     {
         _createOrganizationUseCase = createOrganizationUseCase ?? throw new ArgumentNullException(nameof(createOrganizationUseCase));
         _getTotalOrganizationsCountUseCase = getTotalOrganizationsCountUseCase ?? throw new ArgumentNullException(nameof(getTotalOrganizationsCountUseCase));
@@ -54,6 +58,7 @@ public class OrganizationsController : ControllerBase
         _updateOrganizationUseCase = updateOrganizationUseCase;
         _updateOrganizationStatusUseCase = updateOrganizationStatusUseCase;
         _currentUserService = currentUserService;
+        _organizationRepository = organizationRepository;
     }
 
     [HttpGet]
@@ -375,5 +380,101 @@ public class OrganizationsController : ControllerBase
                 Detail = ex.Message
             });
         }
+    }
+
+    [HttpGet("{organizationId:guid}/attendance-method")]
+    [Authorize(Roles = "CenterManager,SystemAdmin")]
+    [ProducesResponseType(typeof(AttendanceMethodResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetAttendanceMethod(
+        [FromRoute] Guid organizationId,
+        CancellationToken cancellationToken)
+    {
+        if (_organizationRepository == null || _currentUserService == null)
+        {
+            return StatusCode(StatusCodes.Status500InternalServerError, "Service not configured.");
+        }
+
+        bool isSystemAdmin = _currentUserService.IsInRole("SystemAdmin");
+        Guid? userOrgId = _currentUserService.OrganizationId;
+        if (!isSystemAdmin && (!userOrgId.HasValue || userOrgId.Value != organizationId))
+        {
+            return Forbid();
+        }
+
+        var organization = await _organizationRepository.GetByIdAsync(organizationId, cancellationToken);
+        if (organization == null)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Status = StatusCodes.Status404NotFound,
+                Title = "یافت نشد",
+                Detail = "سازمان مورد نظر یافت نشد."
+            });
+        }
+
+        return Ok(new AttendanceMethodResponseDto
+        {
+            OrganizationId = organization.Id,
+            AttendanceMethod = organization.AttendanceMethod
+        });
+    }
+
+    [HttpPatch("{organizationId:guid}/attendance-method")]
+    [Authorize(Roles = "CenterManager,SystemAdmin")]
+    [ProducesResponseType(typeof(AttendanceMethodResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> UpdateAttendanceMethod(
+        [FromRoute] Guid organizationId,
+        [FromBody] UpdateAttendanceMethodRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (request == null)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "ورودی نامعتبر",
+                Detail = "درخواست ارسال شده معتبر نمی‌باشد."
+            });
+        }
+
+        if (_organizationRepository == null || _currentUserService == null)
+        {
+            return StatusCode(StatusCodes.Status500InternalServerError, "Service not configured.");
+        }
+
+        bool isSystemAdmin = _currentUserService.IsInRole("SystemAdmin");
+        Guid? userOrgId = _currentUserService.OrganizationId;
+        if (!isSystemAdmin && (!userOrgId.HasValue || userOrgId.Value != organizationId))
+        {
+            return Forbid();
+        }
+
+        var organization = await _organizationRepository.GetByIdAsync(organizationId, cancellationToken);
+        if (organization == null)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Status = StatusCodes.Status404NotFound,
+                Title = "یافت نشد",
+                Detail = "سازمان مورد نظر یافت نشد."
+            });
+        }
+
+        organization.AttendanceMethod = request.AttendanceMethod;
+        organization.UpdatedAtUtc = DateTime.UtcNow;
+        await _organizationRepository.SaveChangesAsync(cancellationToken);
+
+        return Ok(new AttendanceMethodResponseDto
+        {
+            OrganizationId = organization.Id,
+            AttendanceMethod = organization.AttendanceMethod
+        });
     }
 }

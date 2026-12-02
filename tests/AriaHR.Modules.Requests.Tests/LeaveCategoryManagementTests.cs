@@ -316,11 +316,11 @@ public class LeaveCategoryManagementTests
         Assert.True(created.IsActive);
 
         // Deactivate
-        var deactivated = await deactivateUseCase.ExecuteAsync(created.Id, userId, userOrganizationId: orgId, isSystemAdmin: false);
+        var deactivated = await deactivateUseCase.ExecuteAsync(created.Id, "test reason", userId, userOrganizationId: orgId, isSystemAdmin: false);
         Assert.False(deactivated.IsActive);
 
         // Deactivate again (idempotent)
-        var deactivatedAgain = await deactivateUseCase.ExecuteAsync(created.Id, userId, userOrganizationId: orgId, isSystemAdmin: false);
+        var deactivatedAgain = await deactivateUseCase.ExecuteAsync(created.Id, "test reason", userId, userOrganizationId: orgId, isSystemAdmin: false);
         Assert.False(deactivatedAgain.IsActive);
 
         // Verify entity is NOT deleted from DB
@@ -354,7 +354,7 @@ public class LeaveCategoryManagementTests
         var created = await createUseCase.ExecuteAsync(new CreateLeaveCategoryRequest { Name = "مرخصی بدون حقوق" }, orgA, userId);
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-            deactivateUseCase.ExecuteAsync(created.Id, userId, userOrganizationId: orgB, isSystemAdmin: false));
+            deactivateUseCase.ExecuteAsync(created.Id, "test reason", userId, userOrganizationId: orgB, isSystemAdmin: false));
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             activateUseCase.ExecuteAsync(created.Id, userId, userOrganizationId: orgB, isSystemAdmin: false));
@@ -433,7 +433,7 @@ public class LeaveCategoryManagementTests
 
         var activeCat = await createUseCase.ExecuteAsync(new CreateLeaveCategoryRequest { Name = "مرخصی سالانه فعال" }, orgId, userId);
         var inactiveCat = await createUseCase.ExecuteAsync(new CreateLeaveCategoryRequest { Name = "مرخصی غیرفعال" }, orgId, userId);
-        await deactivateUseCase.ExecuteAsync(inactiveCat.Id, userId, orgId, false);
+        await deactivateUseCase.ExecuteAsync(inactiveCat.Id, "test reason", userId, orgId, false);
         await createUseCase.ExecuteAsync(new CreateLeaveCategoryRequest { Name = "مرخصی سازمان دیگر" }, otherOrgId, userId);
 
         var httpContext = new DefaultHttpContext();
@@ -501,7 +501,7 @@ public class LeaveCategoryManagementTests
 
         // Create inactive category in employee's org
         var inactiveCat = await createUseCase.ExecuteAsync(new CreateLeaveCategoryRequest { Name = "مرخصی غیرفعال" }, orgId, userId);
-        await deactivateUseCase.ExecuteAsync(inactiveCat.Id, userId, orgId, false);
+        await deactivateUseCase.ExecuteAsync(inactiveCat.Id, "test reason", userId, orgId, false);
 
         // Create active category in another org
         await createUseCase.ExecuteAsync(new CreateLeaveCategoryRequest { Name = "مرخصی فعال سازمان دیگر" }, otherOrgId, userId);
@@ -559,14 +559,14 @@ public class LeaveCategoryManagementTests
 
         // 2. Inactive category in my org (should be excluded)
         var myInactiveCat = await createUseCase.ExecuteAsync(new CreateLeaveCategoryRequest { Name = "مرخصی استعلاجی غیرفعال" }, myOrgId, userId);
-        await deactivateUseCase.ExecuteAsync(myInactiveCat.Id, userId, myOrgId, false);
+        await deactivateUseCase.ExecuteAsync(myInactiveCat.Id, "test reason", userId, myOrgId, false);
 
         // 3. Active category in another org (should be excluded)
         await createUseCase.ExecuteAsync(new CreateLeaveCategoryRequest { Name = "مرخصی فعال سازمان B" }, otherOrgId, userId);
 
         // 4. Inactive category in another org (should be excluded)
         var otherInactiveCat = await createUseCase.ExecuteAsync(new CreateLeaveCategoryRequest { Name = "مرخصی غیرفعال سازمان B" }, otherOrgId, userId);
-        await deactivateUseCase.ExecuteAsync(otherInactiveCat.Id, userId, otherOrgId, false);
+        await deactivateUseCase.ExecuteAsync(otherInactiveCat.Id, "test reason", userId, otherOrgId, false);
 
         var httpContext = new DefaultHttpContext();
         var claims = new[]
@@ -622,7 +622,7 @@ public class LeaveCategoryManagementTests
         // Target org categories (1 active, 1 inactive)
         var activeCat = await createUseCase.ExecuteAsync(new CreateLeaveCategoryRequest { Name = "مرخصی A فعال" }, targetOrgId, userId);
         var inactiveCat = await createUseCase.ExecuteAsync(new CreateLeaveCategoryRequest { Name = "مرخصی B غیرفعال" }, targetOrgId, userId);
-        await deactivateUseCase.ExecuteAsync(inactiveCat.Id, userId, targetOrgId, false);
+        await deactivateUseCase.ExecuteAsync(inactiveCat.Id, "test reason", userId, targetOrgId, false);
 
         // Other org category
         await createUseCase.ExecuteAsync(new CreateLeaveCategoryRequest { Name = "مرخصی سازمان دیگر" }, otherOrgId, userId);
@@ -760,7 +760,7 @@ public class LeaveCategoryManagementTests
 
         var activeCat = await createUseCase.ExecuteAsync(new CreateLeaveCategoryRequest { Name = "مرخصی استحقاقی" }, orgId, userId);
         var inactiveCat = await createUseCase.ExecuteAsync(new CreateLeaveCategoryRequest { Name = "مرخصی استعلاجی" }, orgId, userId);
-        await deactivateUseCase.ExecuteAsync(inactiveCat.Id, userId, orgId, false);
+        await deactivateUseCase.ExecuteAsync(inactiveCat.Id, "test reason", userId, orgId, false);
 
         var httpContext = new DefaultHttpContext();
         var claims = new[]
@@ -1098,7 +1098,7 @@ public class LeaveCategoryManagementTests
 
         var activeCat = await createUseCase.ExecuteAsync(new CreateLeaveCategoryRequest { Name = "مرخصی فعال" }, orgId, userId);
         var inactiveCat = await createUseCase.ExecuteAsync(new CreateLeaveCategoryRequest { Name = "مرخصی غیرفعال" }, orgId, userId);
-        await deactivateUseCase.ExecuteAsync(inactiveCat.Id, userId, orgId, false);
+        await deactivateUseCase.ExecuteAsync(inactiveCat.Id, "test reason", userId, orgId, false);
 
         var httpContext = new DefaultHttpContext();
         var claims = new[]

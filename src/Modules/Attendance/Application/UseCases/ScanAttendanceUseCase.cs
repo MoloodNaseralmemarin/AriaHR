@@ -30,6 +30,7 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
     private readonly AttendancePolicyOptions _policyOptions;
     private readonly IShiftLookupService? _shiftLookupService;
     private readonly ILeaveLookupService? _leaveLookupService;
+    private readonly IOrganizationLookupService? _organizationLookupService;
     private readonly ILogger<ScanAttendanceUseCase>? _logger;
 
     public ScanAttendanceUseCase(
@@ -41,6 +42,7 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
         IOptions<AttendancePolicyOptions> policyOptions,
         IShiftLookupService? shiftLookupService = null,
         ILeaveLookupService? leaveLookupService = null,
+        IOrganizationLookupService? organizationLookupService = null,
         ILogger<ScanAttendanceUseCase>? logger = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
@@ -51,6 +53,7 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
         _policyOptions = policyOptions?.Value ?? new AttendancePolicyOptions();
         _shiftLookupService = shiftLookupService;
         _leaveLookupService = leaveLookupService;
+        _organizationLookupService = organizationLookupService;
         _logger = logger;
     }
 
@@ -79,6 +82,19 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
         }
 
         var (employeeId, organizationId) = employeeDetails.Value;
+
+        var attendanceMethod = _organizationLookupService == null
+            ? AriaHR.Shared.Enums.AttendanceMethod.Both
+            : await _organizationLookupService.GetAttendanceMethodAsync(organizationId, cancellationToken);
+
+        if (attendanceMethod == AriaHR.Shared.Enums.AttendanceMethod.GpsOnly)
+        {
+            throw new AttendanceScanException(
+                AttendanceErrorCodes.InvalidRequest,
+                "ثبت تردد با QR Code در این مرکز مجاز نیست.",
+                400);
+        }
+
         DateTime nowUtc = DateTime.UtcNow;
 
         string? idempotencyKey = string.IsNullOrWhiteSpace(request.IdempotencyKey)

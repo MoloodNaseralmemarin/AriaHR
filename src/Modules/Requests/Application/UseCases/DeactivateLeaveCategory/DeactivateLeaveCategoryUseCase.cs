@@ -14,6 +14,7 @@ public class DeactivateLeaveCategoryUseCase : IDeactivateLeaveCategoryUseCase
 
     public async Task<LeaveCategoryDto> ExecuteAsync(
         Guid id,
+        string reason,
         Guid userId,
         Guid userOrganizationId,
         bool isSystemAdmin,
@@ -22,6 +23,11 @@ public class DeactivateLeaveCategoryUseCase : IDeactivateLeaveCategoryUseCase
         if (id == Guid.Empty)
         {
             throw new ArgumentException("شناسه دسته‌بندی مرخصی الزامی است.", nameof(id));
+        }
+
+        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length < 3)
+        {
+            throw new ArgumentException("دلیل غیرفعال‌سازی دسته‌بندی مرخصی الزامی است.", nameof(reason));
         }
 
         var category = await _repository.GetByIdAsync(id, cancellationToken);
@@ -38,6 +44,9 @@ public class DeactivateLeaveCategoryUseCase : IDeactivateLeaveCategoryUseCase
         if (category.IsActive)
         {
             category.IsActive = false;
+            category.DeactivationReason = reason.Trim();
+            category.DeactivatedAtUtc = DateTime.UtcNow;
+            category.DeactivatedByUserId = userId;
             category.UpdatedAtUtc = DateTime.UtcNow;
             category.UpdatedByUserId = userId;
 
@@ -53,7 +62,10 @@ public class DeactivateLeaveCategoryUseCase : IDeactivateLeaveCategoryUseCase
             MaxDaysPerYear = category.MaxDaysPerYear,
             IsPaid = category.IsPaid,
             RequiresAttachment = category.RequiresAttachment,
-            IsActive = category.IsActive
+            IsActive = category.IsActive,
+            DeactivationReason = category.DeactivationReason,
+            DeactivatedAtUtc = category.DeactivatedAtUtc,
+            DeactivatedByUserId = category.DeactivatedByUserId
         };
     }
 }

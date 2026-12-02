@@ -1,5 +1,6 @@
 using AriaHR.Modules.Organization.Domain.Enums;
 using AriaHR.Shared;
+using AriaHR.Shared.Enums;
 
 namespace AriaHR.Modules.Organization.Domain.Entities;
 
@@ -28,6 +29,11 @@ public class Organization : BaseEntity
     public string? DeactivationReason { get; set; }
 
     public OrganizationType OrganizationType { get; set; }
+
+    /// <summary>
+    /// Center-level attendance method selected by the Center Manager.
+    /// </summary>
+    public AttendanceMethod AttendanceMethod { get; set; } = AttendanceMethod.Both;
     public OrganizationType Type { get => OrganizationType; set => OrganizationType = value; }
 
     public ICollection<Branch> Branches { get; set; } = new List<Branch>();
