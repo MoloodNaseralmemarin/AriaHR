@@ -1,9 +1,12 @@
 using System.Security.Claims;
 using AriaHR.Modules.Scheduling.API.Controllers;
 using AriaHR.Modules.Scheduling.Application.DTOs;
+using AriaHR.Modules.Scheduling.Application.UseCases.ActivateShift;
+using AriaHR.Modules.Scheduling.Application.UseCases.DeactivateShift;
 using AriaHR.Modules.Scheduling.Application.UseCases.DefineShift;
 using AriaHR.Modules.Scheduling.Application.UseCases.GetActiveShifts;
 using AriaHR.Modules.Scheduling.Application.UseCases.GetShiftById;
+using AriaHR.Modules.Scheduling.Application.UseCases.UpdateShift;
 using AriaHR.Modules.Scheduling.Infrastructure.Persistence;
 using AriaHR.Modules.Scheduling.Infrastructure.Repositories;
 using AriaHR.Shared.Services;
@@ -37,8 +40,11 @@ public class ShiftsControllerOrganizationIsolationTests
         var defineUseCase = new DefineShiftUseCase(repository);
         var getActiveUseCase = new GetActiveShiftsUseCase(repository);
         var getByIdUseCase = new GetShiftByIdUseCase(repository);
+        var updateUseCase = new UpdateShiftUseCase(repository);
+        var activateUseCase = new ActivateShiftUseCase(repository);
+        var deactivateUseCase = new DeactivateShiftUseCase(repository);
 
-        var controller = new ShiftsController(defineUseCase, getActiveUseCase, getByIdUseCase, currentUserService)
+        var controller = new ShiftsController(defineUseCase, getActiveUseCase, getByIdUseCase, updateUseCase, activateUseCase, deactivateUseCase, currentUserService)
         {
             ControllerContext = new ControllerContext
             {

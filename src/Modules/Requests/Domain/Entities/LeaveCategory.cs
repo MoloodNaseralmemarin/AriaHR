@@ -14,5 +14,9 @@ public class LeaveCategory : BaseEntity
     public bool RequiresAttachment { get; set; }
     public bool IsActive { get; set; }
 
+    public string? DeactivationReason { get; set; }
+    public DateTime? DeactivatedAtUtc { get; set; }
+    public Guid? DeactivatedByUserId { get; set; }
+
     public ICollection<LeaveBalance> LeaveBalances { get; set; } = new List<LeaveBalance>();
 }

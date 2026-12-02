@@ -81,7 +81,10 @@ public class UpdateLeaveCategoryUseCase : IUpdateLeaveCategoryUseCase
             MaxDaysPerYear = category.MaxDaysPerYear,
             IsPaid = category.IsPaid,
             RequiresAttachment = category.RequiresAttachment,
-            IsActive = category.IsActive
+            IsActive = category.IsActive,
+            DeactivationReason = category.DeactivationReason,
+            DeactivatedAtUtc = category.DeactivatedAtUtc,
+            DeactivatedByUserId = category.DeactivatedByUserId
         };
     }
 }

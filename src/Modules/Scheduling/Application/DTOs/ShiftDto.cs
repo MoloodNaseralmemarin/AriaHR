@@ -6,4 +6,7 @@ public record ShiftDto(
     string Name,
     TimeOnly StartTime,
     TimeOnly EndTime,
-    bool IsActive);
+    bool IsActive,
+    string? DeactivationReason = null,
+    DateTime? DeactivatedAtUtc = null,
+    Guid? DeactivatedByUserId = null);

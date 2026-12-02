@@ -9,4 +9,7 @@ public class LeaveCategoryDto
     public bool IsPaid { get; set; }
     public bool RequiresAttachment { get; set; }
     public bool IsActive { get; set; }
+    public string? DeactivationReason { get; set; }
+    public DateTime? DeactivatedAtUtc { get; set; }
+    public Guid? DeactivatedByUserId { get; set; }
 }

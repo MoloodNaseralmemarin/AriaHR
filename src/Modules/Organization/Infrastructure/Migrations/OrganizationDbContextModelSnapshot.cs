@@ -263,6 +263,9 @@ namespace AriaHR.Modules.Organization.Infrastructure.Migrations
                     b.Property<string>("NationalIdentifier")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int>("AttendanceMethod")
+                        .HasColumnType("int");
+
                     b.Property<int>("OrganizationType")
                         .HasColumnType("int");
 

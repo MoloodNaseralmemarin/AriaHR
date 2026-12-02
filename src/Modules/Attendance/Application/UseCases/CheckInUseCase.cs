@@ -13,19 +13,22 @@ public class CheckInUseCase : ICheckInUseCase
     private readonly IEmployeeLookupService _employeeLookupService;
     private readonly IWorkLocationLookupService _workLocationLookupService;
     private readonly ILeaveLookupService? _leaveLookupService;
+    private readonly IOrganizationLookupService? _organizationLookupService;
 
     public CheckInUseCase(
         IAttendanceRecordRepository repository,
         ICurrentUserService currentUserService,
         IEmployeeLookupService employeeLookupService,
         IWorkLocationLookupService workLocationLookupService,
-        ILeaveLookupService? leaveLookupService = null)
+        ILeaveLookupService? leaveLookupService = null,
+        IOrganizationLookupService? organizationLookupService = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _currentUserService = currentUserService ?? throw new ArgumentNullException(nameof(currentUserService));
         _employeeLookupService = employeeLookupService ?? throw new ArgumentNullException(nameof(employeeLookupService));
         _workLocationLookupService = workLocationLookupService ?? throw new ArgumentNullException(nameof(workLocationLookupService));
         _leaveLookupService = leaveLookupService;
+        _organizationLookupService = organizationLookupService;
     }
 
     public async Task<AttendanceRecordDto> ExecuteAsync(CheckInRequest request, CancellationToken cancellationToken = default)
@@ -48,6 +51,23 @@ public class CheckInUseCase : ICheckInUseCase
         }
 
         var (employeeId, organizationId) = employeeDetails.Value;
+
+        var attendanceMethod = _organizationLookupService == null
+            ? AriaHR.Shared.Enums.AttendanceMethod.Both
+            : await _organizationLookupService.GetAttendanceMethodAsync(organizationId, cancellationToken);
+
+        bool requestIsQr = !string.IsNullOrWhiteSpace(request.QRCodeToken)
+            || string.Equals(request.Method, "QRCode", StringComparison.OrdinalIgnoreCase);
+
+        if (requestIsQr && attendanceMethod == AriaHR.Shared.Enums.AttendanceMethod.GpsOnly)
+        {
+            throw new ArgumentException("ثبت حضور با QR Code در این مرکز مجاز نیست.");
+        }
+
+        if (!requestIsQr && attendanceMethod == AriaHR.Shared.Enums.AttendanceMethod.QrCodeOnly)
+        {
+            throw new ArgumentException("ثبت حضور در این مرکز فقط با QR Code مجاز است.");
+        }
 
         var nowUtc = DateTime.UtcNow;
 
