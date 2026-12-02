@@ -17,15 +17,22 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
             .HasMaxLength(256)
             .IsRequired(false);
 
+        // The address is optional and an employee deletion soft-deletes the user while
+        // retaining the address for audit, so the index covers live users only and
+        // matches the filters already applied by the database migrations.
         builder.HasIndex(x => x.Email)
-            .IsUnique();
+            .IsUnique()
+            .HasFilter("[Email] IS NOT NULL AND [IsDeleted] = 0");
 
         builder.Property(x => x.PhoneNumber)
             .HasMaxLength(20)
             .IsRequired(false);
 
+        // Phone numbers stay reserved even for removed users: they identify the
+        // account, so reuse is refused by both the application and the index.
         builder.HasIndex(x => x.PhoneNumber)
-            .IsUnique();
+            .IsUnique()
+            .HasFilter("[PhoneNumber] IS NOT NULL");
 
         builder.Property(x => x.Gender)
             .HasMaxLength(50)

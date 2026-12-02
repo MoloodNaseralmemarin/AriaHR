@@ -60,19 +60,21 @@ public class EmployeeIdentityService : IEmployeeIdentityService
         }
 
         string normalizedPhone = MobileNumberNormalizer.Normalize(request.PhoneNumber);
-        if (string.IsNullOrWhiteSpace(normalizedPhone))
+        if (!IsValidPhoneNumber(normalizedPhone))
         {
-            throw new ArgumentException("شماره موبایل نامعتبر است.", nameof(request.PhoneNumber));
+            throw new ArgumentException("شماره تلفن نامعتبر است.", nameof(request.PhoneNumber));
         }
 
-        if (string.IsNullOrWhiteSpace(request.PersonnelCode))
+        string trimmedPersonnelCode = OrganizationValueNormalizer.NormalizeCode(request.PersonnelCode);
+        if (string.IsNullOrWhiteSpace(trimmedPersonnelCode))
         {
             throw new ArgumentException("کد پرسنلی الزامی است.", nameof(request.PersonnelCode));
         }
 
-        if (string.IsNullOrWhiteSpace(request.NationalCode))
+        string trimmedNationalCode = OrganizationValueNormalizer.NormalizeCode(request.NationalCode);
+        if (!IsValidNationalCode(trimmedNationalCode))
         {
-            throw new ArgumentException("کد ملی الزامی است.", nameof(request.NationalCode));
+            throw new ArgumentException("کد ملی باید ۱۰ رقم باشد.", nameof(request.NationalCode));
         }
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
@@ -98,7 +100,7 @@ public class EmployeeIdentityService : IEmployeeIdentityService
             await request.ProfileImage.CopyToAsync(ms, cancellationToken);
             profileImageData = ms.ToArray();
             profileImageContentType = request.ProfileImage.ContentType;
-            profileImageFileName = Path.GetFileName(request.ProfileImage.FileName);
+            profileImageFileName = SanitizeFileName(request.ProfileImage.FileName);
         }
 
         // Pre-validations before starting transaction
@@ -141,8 +143,7 @@ public class EmployeeIdentityService : IEmployeeIdentityService
             }
         }
 
-        // 4. Validate duplicate NationalCode
-        string trimmedNationalCode = request.NationalCode.Trim();
+        // 4. Validate duplicate NationalCode (compared in the same normalized form that is persisted)
         var nationalCodeExists = await _organizationDbContext.Employees
             .AnyAsync(e => e.NationalCode == trimmedNationalCode && !e.IsDeleted, cancellationToken);
         if (nationalCodeExists)
@@ -151,7 +152,6 @@ public class EmployeeIdentityService : IEmployeeIdentityService
         }
 
         // 5. Validate duplicate PersonnelCode within organization
-        string trimmedPersonnelCode = request.PersonnelCode.Trim();
         var personnelCodeExists = await _organizationDbContext.Employees
             .AnyAsync(e => e.OrganizationId == organizationId && e.PersonnelCode == trimmedPersonnelCode && !e.IsDeleted, cancellationToken);
         if (personnelCodeExists)
@@ -263,16 +263,10 @@ public class EmployeeIdentityService : IEmployeeIdentityService
                 await transaction.RollbackAsync(cancellationToken);
             }
 
-            if (ex.InnerException?.Message.Contains("IX_Users_PhoneNumber") == true ||
-                ex.Message.Contains("IX_Users_PhoneNumber"))
+            var conflict = DescribeUniqueViolation(ex);
+            if (conflict != null)
             {
-                throw new ArgumentException("کاربری با این شماره موبایل قبلاً ثبت شده است.", nameof(request.PhoneNumber), ex);
-            }
-
-            if (ex.InnerException?.Message.Contains("IX_Users_Email") == true ||
-                ex.Message.Contains("IX_Users_Email"))
-            {
-                throw new ArgumentException("این ایمیل قبلاً ثبت شده است.", nameof(request.Email), ex);
+                throw conflict;
             }
 
             throw;
@@ -308,10 +302,26 @@ public class EmployeeIdentityService : IEmployeeIdentityService
             throw new ArgumentException("شناسه سازمان الزامی است.", nameof(organizationId));
         }
 
+        // Project before materializing: the profile image column holds up to 2 MB per
+        // employee and is never needed to build the list response, only whether one exists.
         var employees = await _organizationDbContext.Employees
             .AsNoTracking()
             .Where(e => e.OrganizationId == organizationId && !e.IsDeleted)
             .OrderByDescending(e => e.CreatedAtUtc)
+            .Select(e => new
+            {
+                e.Id,
+                e.UserId,
+                e.OrganizationId,
+                e.PersonnelCode,
+                e.NationalCode,
+                e.BirthDate,
+                e.HireDate,
+                e.IsActive,
+                HasProfileImage = e.ProfileImage != null,
+                e.CreatedAtUtc,
+                e.CreatedByUserId
+            })
             .ToListAsync(cancellationToken);
 
         if (!employees.Any())
@@ -354,7 +364,7 @@ public class EmployeeIdentityService : IEmployeeIdentityService
                 HireDate = employee.HireDate,
                 Gender = user?.Gender,
                 IsActive = employee.IsActive,
-                ProfileImageUrl = employee.ProfileImage != null
+                ProfileImageUrl = employee.HasProfileImage
                     ? $"/api/organizations/employees/{employee.Id}/profile-image"
                     : null,
                 CreatedAtUtc = employee.CreatedAtUtc,
@@ -452,6 +462,15 @@ public class EmployeeIdentityService : IEmployeeIdentityService
 
         EnsureOrganizationAccess(employee.OrganizationId, isSystemAdmin, userOrganizationId);
 
+        // The employee identifier and the owning organization are not editable through
+        // this endpoint: silently ignoring the field would hide a rejected reassignment.
+        if (request.OrganizationId.HasValue &&
+            request.OrganizationId.Value != Guid.Empty &&
+            request.OrganizationId.Value != employee.OrganizationId)
+        {
+            throw new ArgumentException("انتقال کارمند به سازمان دیگر از این مسیر مجاز نیست.", nameof(request.OrganizationId));
+        }
+
         string trimmedPersonnelCode = OrganizationValueNormalizer.NormalizeCode(request.PersonnelCode);
         string trimmedNationalCode = OrganizationValueNormalizer.NormalizeCode(request.NationalCode);
 
@@ -460,7 +479,7 @@ public class EmployeeIdentityService : IEmployeeIdentityService
             throw new ArgumentException("کد پرسنلی الزامی است.", nameof(request.PersonnelCode));
         }
 
-        if (string.IsNullOrWhiteSpace(trimmedNationalCode) || trimmedNationalCode.Length != 10)
+        if (!IsValidNationalCode(trimmedNationalCode))
         {
             throw new ArgumentException("کد ملی باید ۱۰ رقم باشد.", nameof(request.NationalCode));
         }
@@ -508,7 +527,7 @@ public class EmployeeIdentityService : IEmployeeIdentityService
             await request.ProfileImage.CopyToAsync(stream, cancellationToken);
             newImageData = stream.ToArray();
             newImageContentType = request.ProfileImage.ContentType;
-            newImageFileName = Path.GetFileName(request.ProfileImage.FileName);
+            newImageFileName = SanitizeFileName(request.ProfileImage.FileName);
         }
 
         var user = await _identityDbContext.Users
@@ -556,6 +575,21 @@ public class EmployeeIdentityService : IEmployeeIdentityService
             {
                 await transaction.CommitAsync(cancellationToken);
             }
+        }
+        catch (DbUpdateException ex)
+        {
+            if (transaction != null)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+            }
+
+            var conflict = DescribeUniqueViolation(ex);
+            if (conflict != null)
+            {
+                throw conflict;
+            }
+
+            throw;
         }
         catch
         {
@@ -665,12 +699,15 @@ public class EmployeeIdentityService : IEmployeeIdentityService
         employee.DeletedByUserId = currentUserId;
         employee.UpdatedAtUtc = now;
         employee.UpdatedByUserId = currentUserId;
+        employee.IsActive = false;
 
         if (user != null)
         {
             user.IsDeleted = true;
             user.DeletedAtUtc = now;
             user.DeletedByUserId = currentUserId;
+            user.UpdatedAtUtc = now;
+            user.UpdatedByUserId = currentUserId;
             user.IsActive = false;
         }
 
@@ -699,6 +736,58 @@ public class EmployeeIdentityService : IEmployeeIdentityService
                 _identityDbContext.Database.UseTransaction(null);
             }
         }
+    }
+
+    private static bool IsValidNationalCode(string nationalCode)
+    {
+        return nationalCode.Length == 10 && nationalCode.All(char.IsDigit);
+    }
+
+    /// <summary>
+    /// The account identifier, not necessarily an Iranian mobile: landlines and foreign
+    /// numbers are legitimate, so only E.164-plausible digit data is required. Tighten
+    /// this to ^09\d{9}$ only if the business requires SMS-reachable mobiles.
+    /// </summary>
+    private static bool IsValidPhoneNumber(string phoneNumber)
+    {
+        return phoneNumber.Length is >= 7 and <= 15 && phoneNumber.All(char.IsDigit);
+    }
+
+    // A Windows-style path keeps its backslashes on Linux, so normalize separators first.
+    private static string SanitizeFileName(string? fileName)
+    {
+        return Path.GetFileName((fileName ?? string.Empty).Replace('\\', '/'));
+    }
+
+    /// <summary>
+    /// Maps a unique index violation to the validation error the API already returns for
+    /// the same conflict, so a concurrent write cannot surface as an unhandled 500.
+    /// </summary>
+    private static ArgumentException? DescribeUniqueViolation(DbUpdateException exception)
+    {
+        string message = $"{exception.Message} {exception.InnerException?.Message}";
+
+        if (message.Contains("IX_Users_PhoneNumber", StringComparison.Ordinal))
+        {
+            return new ArgumentException("کاربری با این شماره موبایل قبلاً ثبت شده است.", "PhoneNumber", exception);
+        }
+
+        if (message.Contains("IX_Users_Email", StringComparison.Ordinal))
+        {
+            return new ArgumentException("این ایمیل قبلاً ثبت شده است.", "Email", exception);
+        }
+
+        if (message.Contains("IX_Employees_NationalCode", StringComparison.Ordinal))
+        {
+            return new ArgumentException("کد ملی وارد شده تکراری است.", "NationalCode", exception);
+        }
+
+        if (message.Contains("IX_Employees_OrganizationId_PersonnelCode", StringComparison.Ordinal))
+        {
+            return new ArgumentException("کد پرسنلی در این سازمان تکراری است.", "PersonnelCode", exception);
+        }
+
+        return null;
     }
 
     private static void EnsureOrganizationAccess(
