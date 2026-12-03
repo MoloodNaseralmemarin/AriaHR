@@ -12,6 +12,7 @@ using AriaHR.Modules.Organization.Application.UseCases.UpdateWorkLocation;
 using AriaHR.Modules.Organization.Domain.Entities;
 using AriaHR.Modules.Organization.Domain.Enums;
 using AriaHR.Modules.Organization.Infrastructure.Persistence;
+using AriaHR.Shared.Enums;
 using AriaHR.Modules.Organization.Infrastructure.Repositories;
 using AriaHR.Modules.Organization.Infrastructure.Security;
 using AriaHR.Modules.Organization.Infrastructure.Services;
@@ -76,7 +77,8 @@ public class DynamicQrCodeTests
         QrCodeMode mode,
         bool enabled = true,
         int interval = 5,
-        bool isActive = true)
+        bool isActive = true,
+        AttendanceMethod method = AttendanceMethod.GpsAndQr)
     {
         var options = new DbContextOptionsBuilder<OrganizationDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
@@ -92,7 +94,8 @@ public class DynamicQrCodeTests
             Name = "Clinic",
             Code = "C-01",
             OrganizationType = OrganizationType.Clinic,
-            IsActive = true
+            IsActive = true,
+            AttendanceMethod = method
         });
 
         db.WorkLocations.Add(new WorkLocation
@@ -371,7 +374,7 @@ public class DynamicQrCodeTests
     [Fact]
     public async Task DisableQr_PreventsTokenUse()
     {
-        var ctx = await SeedAsync(QrCodeMode.Static);
+        var ctx = await SeedAsync(QrCodeMode.Static, method: AttendanceMethod.GpsOnly);
         using var _ = ctx.Db;
         var useCase = CreateManagementUseCase(ctx.Db);
 
@@ -384,6 +387,93 @@ public class DynamicQrCodeTests
 
         await Assert.ThrowsAsync<QrCodeOperationException>(() =>
             useCase.GetCurrentAsync(ctx.WorkLocationId, ctx.OrganizationId));
+    }
+
+    [Fact]
+    public async Task DisableLastUsableQrCode_WhenCenterRequiresGpsAndQr_IsRejected()
+    {
+        var ctx = await SeedAsync(QrCodeMode.Static);
+        using var _ = ctx.Db;
+        var useCase = CreateManagementUseCase(ctx.Db);
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            useCase.SetEnabledAsync(ctx.WorkLocationId, false, Guid.NewGuid(), ctx.OrganizationId));
+
+        Assert.Contains("آخرین", ex.Message);
+
+        var stored = await ctx.Db.WorkLocations.SingleAsync(w => w.Id == ctx.WorkLocationId);
+        Assert.True(stored.QrCodeEnabled);
+    }
+
+    [Fact]
+    public async Task DisableQrCode_WhenAnotherUsableQrCodeRemains_Succeeds()
+    {
+        var ctx = await SeedAsync(QrCodeMode.Static);
+        using var _ = ctx.Db;
+        ctx.Db.WorkLocations.Add(new WorkLocation
+        {
+            Id = Guid.NewGuid(),
+            OrganizationId = ctx.OrganizationId,
+            Name = "Branch Site",
+            Latitude = 35.700000m,
+            Longitude = 51.400000m,
+            AllowedRadiusInMeters = 10m,
+            IsActive = true,
+            QrCodeMode = QrCodeMode.Static,
+            QrCodeIdentifier = "ffffffffffffffffffffffffffffffff",
+            QrCodeEnabled = true,
+            QrRotationIntervalMinutes = 5
+        });
+        await ctx.Db.SaveChangesAsync();
+
+        var useCase = CreateManagementUseCase(ctx.Db);
+        var settings = await useCase.SetEnabledAsync(ctx.WorkLocationId, false, Guid.NewGuid(), ctx.OrganizationId);
+
+        Assert.False(settings.QrCodeEnabled);
+
+        var stored = await ctx.Db.WorkLocations.SingleAsync(w => w.Id == ctx.WorkLocationId);
+        Assert.False(stored.QrCodeEnabled);
+    }
+
+    [Fact]
+    public async Task DisabledSecondWorkLocation_DoesNotSatisfyCenterRequirement()
+    {
+        var ctx = await SeedAsync(QrCodeMode.Static);
+        using var _ = ctx.Db;
+        ctx.Db.WorkLocations.Add(new WorkLocation
+        {
+            Id = Guid.NewGuid(),
+            OrganizationId = ctx.OrganizationId,
+            Name = "Branch Site",
+            Latitude = 35.700000m,
+            Longitude = 51.400000m,
+            AllowedRadiusInMeters = 10m,
+            IsActive = true,
+            QrCodeMode = QrCodeMode.Static,
+            QrCodeIdentifier = "ffffffffffffffffffffffffffffffff",
+            QrCodeEnabled = false,
+            QrRotationIntervalMinutes = 5
+        });
+        await ctx.Db.SaveChangesAsync();
+
+        var useCase = CreateManagementUseCase(ctx.Db);
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            useCase.SetEnabledAsync(ctx.WorkLocationId, false, Guid.NewGuid(), ctx.OrganizationId));
+
+        Assert.Contains("آخرین", ex.Message);
+    }
+
+    [Fact]
+    public async Task DisableLastQrCode_WhenCenterIsGpsOnly_Succeeds()
+    {
+        var ctx = await SeedAsync(QrCodeMode.Static, method: AttendanceMethod.GpsOnly);
+        using var _ = ctx.Db;
+        var useCase = CreateManagementUseCase(ctx.Db);
+
+        var settings = await useCase.SetEnabledAsync(ctx.WorkLocationId, false, Guid.NewGuid(), ctx.OrganizationId);
+
+        Assert.False(settings.QrCodeEnabled);
     }
 
     [Fact]

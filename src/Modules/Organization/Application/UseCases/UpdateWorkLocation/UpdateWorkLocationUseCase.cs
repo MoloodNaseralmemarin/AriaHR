@@ -53,6 +53,15 @@ public class UpdateWorkLocationUseCase : IUpdateWorkLocationUseCase
             throw new UnauthorizedAccessException("امکان ویرایش محل کار سازمان دیگر وجود ندارد.");
         }
 
+        if (!request.IsActive && workLocation.QrCodeEnabled)
+        {
+            await AttendanceMethodInputValidator.EnsureQrRemovalAllowedAsync(
+                workLocation.OrganizationId,
+                workLocation.Id,
+                _workLocationRepository,
+                cancellationToken);
+        }
+
         workLocation.Name = name;
         workLocation.Latitude = request.Latitude;
         workLocation.Longitude = request.Longitude;

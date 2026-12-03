@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using AriaHR.Modules.Organization.Domain.Enums;
+using AriaHR.Shared.Enums;
 
 namespace AriaHR.Modules.Organization.Application.DTOs;
 
@@ -30,4 +31,10 @@ public class CreateOrganizationRequest
     public string? ManagerEmail { get; set; }
 
     public bool IsActive { get; set; } = true;
+
+    /// <summary>
+    /// Center-level attendance authentication method (GPS_ONLY or GPS_AND_QR).
+    /// It is validated and persisted by the server.
+    /// </summary>
+    public AttendanceMethod AttendanceMethod { get; set; } = AttendanceMethod.GpsAndQr;
 }

@@ -6,6 +6,7 @@ using AriaHR.Modules.Organization.Application.UseCases.UpdateOrganizationStatus;
 using AriaHR.Modules.Organization.Domain.Enums;
 using AriaHR.Modules.Organization.Infrastructure.Persistence;
 using AriaHR.Modules.Organization.Infrastructure.Repositories;
+using AriaHR.Shared.Enums;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -112,7 +113,7 @@ public class CenterAuditTests
         db.Organizations.AddRange(first, second);
         await db.SaveChangesAsync();
 
-        var useCase = new UpdateOrganizationUseCase(new OrganizationRepository(db));
+        var useCase = new UpdateOrganizationUseCase(new OrganizationRepository(db), new WorkLocationRepository(db));
 
         await Assert.ThrowsAsync<ArgumentException>(() => useCase.ExecuteAsync(
             second.Id,
@@ -167,9 +168,72 @@ public class CenterAuditTests
     }
 
     [Fact]
+    public async Task Update_WithoutAttendanceMethod_KeepsCurrentMethod()
+    {
+        var db = GetDbContext();
+        var organization = new Domain.Entities.Organization
+        {
+            Id = Guid.NewGuid(),
+            Name = "مرکز بدون کیوآر",
+            Code = "N-01",
+            OrganizationType = OrganizationType.Clinic,
+            AttendanceMethod = AttendanceMethod.GpsOnly
+        };
+        db.Organizations.Add(organization);
+        await db.SaveChangesAsync();
+
+        var useCase = new UpdateOrganizationUseCase(new OrganizationRepository(db), new WorkLocationRepository(db));
+
+        var updated = await useCase.ExecuteAsync(
+            organization.Id,
+            new UpdateOrganizationRequest
+            {
+                Name = "مرکز بدون کیوآر ویرایش‌شده",
+                Code = "N-02",
+                Type = OrganizationType.Clinic
+                // AttendanceMethod intentionally omitted: the current method must be kept.
+            },
+            Guid.NewGuid());
+
+        Assert.Equal(AttendanceMethod.GpsOnly, updated.AttendanceMethod);
+        Assert.Equal(AttendanceMethod.GpsOnly, organization.AttendanceMethod);
+    }
+
+    [Fact]
+    public async Task Update_ExplicitGpsAndQrWithoutQrConfiguration_IsRejected()
+    {
+        var db = GetDbContext();
+        var organization = new Domain.Entities.Organization
+        {
+            Id = Guid.NewGuid(),
+            Name = "مرکز بدون کیوآر",
+            Code = "N-01",
+            OrganizationType = OrganizationType.Clinic,
+            AttendanceMethod = AttendanceMethod.GpsOnly
+        };
+        db.Organizations.Add(organization);
+        await db.SaveChangesAsync();
+
+        var useCase = new UpdateOrganizationUseCase(new OrganizationRepository(db), new WorkLocationRepository(db));
+
+        await Assert.ThrowsAsync<ArgumentException>(() => useCase.ExecuteAsync(
+            organization.Id,
+            new UpdateOrganizationRequest
+            {
+                Name = "مرکز بدون کیوآر",
+                Code = "N-01",
+                Type = OrganizationType.Clinic,
+                AttendanceMethod = AttendanceMethod.GpsAndQr
+            },
+            Guid.NewGuid()));
+
+        Assert.Equal(AttendanceMethod.GpsOnly, organization.AttendanceMethod);
+    }
+
+    [Fact]
     public async Task Update_RejectsUnknownCenter()
     {
-        var useCase = new UpdateOrganizationUseCase(new OrganizationRepository(GetDbContext()));
+        var useCase = new UpdateOrganizationUseCase(new OrganizationRepository(GetDbContext()), new WorkLocationRepository(GetDbContext()));
 
         await Assert.ThrowsAsync<KeyNotFoundException>(() => useCase.ExecuteAsync(
             Guid.NewGuid(),

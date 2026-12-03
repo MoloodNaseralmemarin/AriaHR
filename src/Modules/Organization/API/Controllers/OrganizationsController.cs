@@ -5,6 +5,7 @@ using AriaHR.Modules.Organization.Application.UseCases.GetDashboardSummary;
 using AriaHR.Modules.Organization.Application.UseCases.GetOrganizationById;
 using AriaHR.Modules.Organization.Application.UseCases.GetOrganizationCenters;
 using AriaHR.Modules.Organization.Application.UseCases.GetOrganizations;
+using AriaHR.Modules.Organization.Application.UseCases.UpdateAttendanceMethod;
 using AriaHR.Modules.Organization.Application.UseCases.UpdateOrganization;
 using AriaHR.Modules.Organization.Application.UseCases.UpdateOrganizationStatus;
 using AriaHR.Shared.Enums;
@@ -32,6 +33,7 @@ public class OrganizationsController : ControllerBase
     private readonly IGetOrganizationByIdUseCase? _getOrganizationByIdUseCase;
     private readonly IUpdateOrganizationUseCase? _updateOrganizationUseCase;
     private readonly IUpdateOrganizationStatusUseCase? _updateOrganizationStatusUseCase;
+    private readonly IUpdateCenterAttendanceMethodUseCase? _updateCenterAttendanceMethodUseCase;
     private readonly ICurrentUserService? _currentUserService;
     private readonly IOrganizationRepository? _organizationRepository;
 
@@ -46,7 +48,8 @@ public class OrganizationsController : ControllerBase
         IGetOrganizationByIdUseCase? getOrganizationByIdUseCase = null,
         IUpdateOrganizationUseCase? updateOrganizationUseCase = null,
         IUpdateOrganizationStatusUseCase? updateOrganizationStatusUseCase = null,
-        IOrganizationRepository? organizationRepository = null)
+        IOrganizationRepository? organizationRepository = null,
+        IUpdateCenterAttendanceMethodUseCase? updateCenterAttendanceMethodUseCase = null)
     {
         _createOrganizationUseCase = createOrganizationUseCase ?? throw new ArgumentNullException(nameof(createOrganizationUseCase));
         _getTotalOrganizationsCountUseCase = getTotalOrganizationsCountUseCase ?? throw new ArgumentNullException(nameof(getTotalOrganizationsCountUseCase));
@@ -57,6 +60,7 @@ public class OrganizationsController : ControllerBase
         _getOrganizationByIdUseCase = getOrganizationByIdUseCase;
         _updateOrganizationUseCase = updateOrganizationUseCase;
         _updateOrganizationStatusUseCase = updateOrganizationStatusUseCase;
+        _updateCenterAttendanceMethodUseCase = updateCenterAttendanceMethodUseCase;
         _currentUserService = currentUserService;
         _organizationRepository = organizationRepository;
     }
@@ -444,7 +448,7 @@ public class OrganizationsController : ControllerBase
             });
         }
 
-        if (_organizationRepository == null || _currentUserService == null)
+        if (_updateCenterAttendanceMethodUseCase == null || _currentUserService == null)
         {
             return StatusCode(StatusCodes.Status500InternalServerError, "Service not configured.");
         }
@@ -456,25 +460,33 @@ public class OrganizationsController : ControllerBase
             return Forbid();
         }
 
-        var organization = await _organizationRepository.GetByIdAsync(organizationId, cancellationToken);
-        if (organization == null)
+        try
+        {
+            var result = await _updateCenterAttendanceMethodUseCase.ExecuteAsync(
+                organizationId,
+                request.AttendanceMethod,
+                _currentUserService.UserId,
+                cancellationToken);
+
+            return Ok(result);
+        }
+        catch (KeyNotFoundException ex)
         {
             return NotFound(new ProblemDetails
             {
                 Status = StatusCodes.Status404NotFound,
                 Title = "یافت نشد",
-                Detail = "سازمان مورد نظر یافت نشد."
+                Detail = ex.Message
             });
         }
-
-        organization.AttendanceMethod = request.AttendanceMethod;
-        organization.UpdatedAtUtc = DateTime.UtcNow;
-        await _organizationRepository.SaveChangesAsync(cancellationToken);
-
-        return Ok(new AttendanceMethodResponseDto
+        catch (ArgumentException ex)
         {
-            OrganizationId = organization.Id,
-            AttendanceMethod = organization.AttendanceMethod
-        });
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "پیکربندی نامعتبر",
+                Detail = ex.Message
+            });
+        }
     }
 }

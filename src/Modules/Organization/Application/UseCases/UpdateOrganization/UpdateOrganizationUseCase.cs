@@ -1,17 +1,23 @@
 using AriaHR.Modules.Organization.Application.DTOs;
 using AriaHR.Modules.Organization.Application.Helpers;
 using AriaHR.Modules.Organization.Application.Repositories;
+using AriaHR.Modules.Organization.Application.Validators;
 using AriaHR.Modules.Organization.Domain.Enums;
+using AriaHR.Shared.Enums;
 
 namespace AriaHR.Modules.Organization.Application.UseCases.UpdateOrganization;
 
 public class UpdateOrganizationUseCase : IUpdateOrganizationUseCase
 {
     private readonly IOrganizationRepository _organizationRepository;
+    private readonly IWorkLocationRepository _workLocationRepository;
 
-    public UpdateOrganizationUseCase(IOrganizationRepository organizationRepository)
+    public UpdateOrganizationUseCase(
+        IOrganizationRepository organizationRepository,
+        IWorkLocationRepository workLocationRepository)
     {
         _organizationRepository = organizationRepository ?? throw new ArgumentNullException(nameof(organizationRepository));
+        _workLocationRepository = workLocationRepository ?? throw new ArgumentNullException(nameof(workLocationRepository));
     }
 
     public async Task<OrganizationDto> ExecuteAsync(
@@ -29,6 +35,12 @@ public class UpdateOrganizationUseCase : IUpdateOrganizationUseCase
         {
             throw new ArgumentNullException(nameof(request));
         }
+
+        // An omitted attendance method means "keep the current one": it must not be treated as a
+        // request to switch to GPS + QR, which could fail QR configuration validation.
+        AttendanceMethod? requestedAttendanceMethod = request.AttendanceMethod.HasValue
+            ? AttendanceMethodInputValidator.Validate(request.AttendanceMethod.Value)
+            : null;
 
         var normalizedName = OrganizationValueNormalizer.NormalizeName(request.Name);
         var normalizedCode = OrganizationValueNormalizer.NormalizeCode(request.Code);
@@ -86,6 +98,16 @@ public class UpdateOrganizationUseCase : IUpdateOrganizationUseCase
             throw new ArgumentException("شماره تماس وارد شده قبلاً برای مرکز دیگری ثبت شده است.", nameof(request.Phone));
         }
 
+        var attendanceMethod = requestedAttendanceMethod ?? organization.AttendanceMethod;
+
+        await AttendanceMethodInputValidator.EnsureMethodChangeAllowedAsync(
+            organizationId,
+            organization.AttendanceMethod,
+            attendanceMethod,
+            _workLocationRepository,
+            cancellationToken);
+
+        organization.AttendanceMethod = attendanceMethod;
         organization.Name = normalizedName;
         organization.Code = normalizedCode;
         organization.OrganizationType = request.Type;
@@ -112,6 +134,7 @@ public class UpdateOrganizationUseCase : IUpdateOrganizationUseCase
             ManagerLastName = organization.ManagerLastName,
             ManagerMobile = organization.ManagerMobile,
             IsActive = organization.IsActive,
+            AttendanceMethod = organization.AttendanceMethod,
             DeactivationReason = organization.DeactivationReason,
             CreatedAtUtc = organization.CreatedAtUtc,
             CreatedByUserId = organization.CreatedByUserId,

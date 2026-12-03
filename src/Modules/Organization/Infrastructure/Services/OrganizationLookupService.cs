@@ -32,7 +32,7 @@ public class OrganizationLookupService : IOrganizationLookupService
     {
         if (organizationId == Guid.Empty)
         {
-            return AttendanceMethod.Both;
+            return AttendanceMethod.GpsAndQr;
         }
 
         var method = await _organizationDbContext.Organizations
@@ -41,6 +41,13 @@ public class OrganizationLookupService : IOrganizationLookupService
             .Select(o => (AttendanceMethod?)o.AttendanceMethod)
             .FirstOrDefaultAsync(cancellationToken);
 
-        return method ?? AttendanceMethod.Both;
+        // Fail-closed: an unknown center, a legacy value or a corrupted value must never weaken the
+        // authentication requirement, so the strictest supported method is returned instead.
+        if (!method.HasValue || !Enum.IsDefined(typeof(AttendanceMethod), method.Value))
+        {
+            return AttendanceMethod.GpsAndQr;
+        }
+
+        return method.Value;
     }
 }

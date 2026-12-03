@@ -6,6 +6,7 @@ using AriaHR.Modules.Attendance.Application.Options;
 using AriaHR.Modules.Attendance.Application.UseCases;
 using AriaHR.Modules.Attendance.Infrastructure.Persistence;
 using AriaHR.Modules.Attendance.Infrastructure.Repositories;
+using AriaHR.Shared.Enums;
 using AriaHR.Shared.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -153,18 +154,19 @@ public class ScanAttendanceTests
         };
         var shiftLookup = new FakeShiftLookupService();
 
+        var gpsValidationOptions = new GpsValidationOptions
+        {
+            MaxGpsAccuracyInMeters = maxGpsAccuracyMeters,
+            MaxAssumedUncertaintyMeters = maxAssumedUncertaintyMeters,
+            MaxLocationAgeSeconds = 120,
+            MaxFutureSkewSeconds = 30
+        };
+
         var useCase = new ScanAttendanceUseCase(
             repository,
             currentUser,
             employeeLookup,
-            locationLookup,
-            Options.Create(new GpsValidationOptions
-            {
-                MaxGpsAccuracyInMeters = maxGpsAccuracyMeters,
-                MaxAssumedUncertaintyMeters = maxAssumedUncertaintyMeters,
-                MaxLocationAgeSeconds = 120,
-                MaxFutureSkewSeconds = 30
-            }),
+            AttendanceAuthenticationTestFactory.Create(locationLookup, AttendanceMethod.GpsAndQr, gpsValidationOptions),
             Options.Create(new AttendancePolicyOptions()),
             shiftLookup);
 
@@ -318,7 +320,8 @@ public class ScanAttendanceTests
         request.Longitude = null;
 
         var ex = await Assert.ThrowsAsync<AttendanceScanException>(() => harness.UseCase.ExecuteAsync(request));
-        Assert.Equal(AttendanceErrorCodes.LocationUnavailable, ex.Code);
+        Assert.Equal(AttendanceErrorCodes.GpsRequired, ex.Code);
+        Assert.Contains("دوباره باز کنید", ex.Message);
     }
 
     [Fact]
@@ -622,14 +625,15 @@ public class ScanAttendanceTests
     }
 
     [Fact]
-    public async Task Scan_MissingAccuracy_IsRejectedAsInvalidCoordinates()
+    public async Task Scan_MissingAccuracy_IsRejectedWithGpsRequired()
     {
         using var harness = CreateHarness(allowedRadiusMeters: 10m);
         var request = BuildRequest(distanceMeters: 3);
         request.GpsAccuracyInMeters = null;
 
         var ex = await Assert.ThrowsAsync<AttendanceScanException>(() => harness.UseCase.ExecuteAsync(request));
-        Assert.Equal(AttendanceErrorCodes.LocationCoordinatesInvalid, ex.Code);
+        Assert.Equal(AttendanceErrorCodes.GpsRequired, ex.Code);
+        Assert.Contains("دوباره باز کنید", ex.Message);
         Assert.Empty(await harness.Db.AttendanceRecords.ToListAsync());
     }
 

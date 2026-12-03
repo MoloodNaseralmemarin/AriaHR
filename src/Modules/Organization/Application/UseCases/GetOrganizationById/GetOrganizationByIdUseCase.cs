@@ -49,6 +49,7 @@ public class GetOrganizationByIdUseCase : IGetOrganizationByIdUseCase
             ManagerUserId = loginState?.UserId,
             IsManagerLoginEnabled = IsLoginEnabled(loginState, organization.Id),
             IsActive = organization.IsActive,
+            AttendanceMethod = organization.AttendanceMethod,
             DeactivationReason = organization.DeactivationReason,
             CreatedAtUtc = organization.CreatedAtUtc,
             CreatedByUserId = organization.CreatedByUserId,

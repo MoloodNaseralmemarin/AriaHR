@@ -22,6 +22,7 @@ using AriaHR.Modules.Organization.Infrastructure.UseCases.GetCenterManagerDashbo
 using AriaHR.Modules.Organization.Application.UseCases.UpdateCenter;
 using AriaHR.Modules.Organization.Application.UseCases.UpdateCenterStatus;
 using AriaHR.Modules.Organization.Application.UseCases.GetOrganizationById;
+using AriaHR.Modules.Organization.Application.UseCases.UpdateAttendanceMethod;
 using AriaHR.Modules.Organization.Application.UseCases.UpdateOrganization;
 using AriaHR.Modules.Organization.Application.UseCases.UpdateOrganizationStatus;
 using AriaHR.Modules.Organization.Infrastructure.Persistence;
@@ -90,6 +91,7 @@ public static class DependencyInjection
         services.AddScoped<IGetOrganizationByIdUseCase, GetOrganizationByIdUseCase>();
         services.AddScoped<IUpdateOrganizationUseCase, UpdateOrganizationUseCase>();
         services.AddScoped<IUpdateOrganizationStatusUseCase, UpdateOrganizationStatusUseCase>();
+        services.AddScoped<IUpdateCenterAttendanceMethodUseCase, UpdateCenterAttendanceMethodUseCase>();
         services.AddScoped<IUpdateCenterUseCase, UpdateCenterUseCase>();
         services.AddScoped<IUpdateCenterStatusUseCase, UpdateCenterStatusUseCase>();
         services.AddScoped<ICenterManagerDashboardUseCase, GetCenterManagerDashboardUseCase>();

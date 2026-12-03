@@ -131,11 +131,15 @@ builder.Services.AddAuthorization(options =>
 });
 
 // Centralized Database Connection String Validation
+// The credential is never checked in: it is supplied by the secret store as
+// ConnectionStrings__DefaultConnection (or a user secret locally) and read by the
+// configuration provider before this point.
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
 
 if (string.IsNullOrWhiteSpace(connectionString))
 {
-    throw new InvalidOperationException("Database connection string 'DefaultConnection' is not configured.");
+    throw new InvalidOperationException(
+        "Database connection string 'DefaultConnection' is not configured. Set ConnectionStrings__DefaultConnection in the secret store or environment.");
 }
 
 // AriaHR Modules

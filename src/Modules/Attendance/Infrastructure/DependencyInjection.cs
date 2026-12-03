@@ -1,3 +1,4 @@
+using AriaHR.Modules.Attendance.Application.Authentication;
 using AriaHR.Modules.Attendance.Application.Options;
 using AriaHR.Modules.Attendance.Application.Repositories;
 using AriaHR.Modules.Attendance.Application.UseCases;
@@ -36,9 +37,12 @@ public static class DependencyInjection
         services.Configure<AttendancePolicyOptions>(configuration.GetSection(AttendancePolicyOptions.SectionName));
 
         services.AddScoped<IAttendanceRecordRepository, AttendanceRecordRepository>();
+        services.AddScoped<GpsReadingValidator>();
+        services.AddScoped<IAttendanceAuthenticationService, AttendanceAuthenticationService>();
         services.AddScoped<ICheckInUseCase, CheckInUseCase>();
         services.AddScoped<ICheckOutUseCase, CheckOutUseCase>();
         services.AddScoped<IGetMyAttendanceStatusUseCase, GetMyAttendanceStatusUseCase>();
+        services.AddScoped<IGetMyAttendanceMethodUseCase, GetMyAttendanceMethodUseCase>();
         services.AddScoped<IGetMyAttendanceHistoryUseCase, GetMyAttendanceHistoryUseCase>();
         services.AddScoped<IGetOrganizationAttendanceUseCase, GetOrganizationAttendanceUseCase>();
         services.AddScoped<IUpdateAttendanceStatusUseCase, UpdateAttendanceStatusUseCase>();

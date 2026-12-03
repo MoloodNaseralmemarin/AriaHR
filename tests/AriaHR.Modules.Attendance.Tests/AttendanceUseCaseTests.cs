@@ -1,7 +1,9 @@
 using AriaHR.Modules.Attendance.Application.DTOs;
+using AriaHR.Modules.Attendance.Application.Exceptions;
 using AriaHR.Modules.Attendance.Application.UseCases;
 using AriaHR.Modules.Attendance.Infrastructure.Persistence;
 using AriaHR.Modules.Attendance.Infrastructure.Repositories;
+using AriaHR.Shared.Enums;
 using AriaHR.Shared.Services;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -10,6 +12,9 @@ namespace AriaHR.Modules.Attendance.Tests;
 
 public class AttendanceUseCaseTests
 {
+    private const double WorkLocationLatitude = 35.6892;
+    private const double WorkLocationLongitude = 51.3890;
+
     private AttendanceDbContext GetInMemoryDbContext()
     {
         var options = new DbContextOptionsBuilder<AttendanceDbContext>()
@@ -17,6 +22,14 @@ public class AttendanceUseCaseTests
             .Options;
         return new AttendanceDbContext(options);
     }
+
+    private static CheckInRequest GpsCheckInRequest() => new()
+    {
+        Method = "GPS",
+        Latitude = WorkLocationLatitude,
+        Longitude = WorkLocationLongitude,
+        Accuracy = 10.0
+    };
 
     private class TestCurrentUserService : ICurrentUserService
     {
@@ -96,15 +109,14 @@ public class AttendanceUseCaseTests
 
         currentUser.OrganizationId = empLookup.OrganizationId;
 
-        var useCase = new CheckInUseCase(repository, currentUser, empLookup, locLookup);
-        var request = new CheckInRequest
-        {
-            Method = "GPS",
-            Latitude = 35.6892,
-            Longitude = 51.3890,
-            Accuracy = 10.0,
-            Notes = "Check-in test"
-        };
+        var useCase = new CheckInUseCase(
+            repository,
+            currentUser,
+            empLookup,
+            AttendanceAuthenticationTestFactory.Create(locLookup, AttendanceMethod.GpsOnly));
+
+        var request = GpsCheckInRequest();
+        request.Notes = "Check-in test";
 
         // Act
         var result = await useCase.ExecuteAsync(request);
@@ -115,6 +127,7 @@ public class AttendanceUseCaseTests
         Assert.Equal(empLookup.OrganizationId, result.OrganizationId);
         Assert.Equal("Present", result.Status);
         Assert.True(result.IsWithinGeofence);
+        Assert.Equal("GPS", result.Method);
         Assert.Null(result.CheckOutTime);
 
         var dbRecord = await db.AttendanceRecords.FirstOrDefaultAsync(r => r.Id == result.Id);
@@ -134,18 +147,21 @@ public class AttendanceUseCaseTests
 
         currentUser.OrganizationId = empLookup.OrganizationId;
 
-        var useCase = new CheckInUseCase(repository, currentUser, empLookup, locLookup);
-        var request = new CheckInRequest { Method = "GPS" };
+        var useCase = new CheckInUseCase(
+            repository,
+            currentUser,
+            empLookup,
+            AttendanceAuthenticationTestFactory.Create(locLookup, AttendanceMethod.GpsOnly));
 
-        await useCase.ExecuteAsync(request);
+        await useCase.ExecuteAsync(GpsCheckInRequest());
 
         // Act & Assert
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => useCase.ExecuteAsync(request));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => useCase.ExecuteAsync(GpsCheckInRequest()));
         Assert.Contains("ورود فعال", ex.Message);
     }
 
     [Fact]
-    public async Task CheckIn_InvalidQrCode_ThrowsArgumentException()
+    public async Task CheckIn_InvalidQrCode_ThrowsAuthenticationException()
     {
         // Arrange
         using var db = GetInMemoryDbContext();
@@ -158,16 +174,26 @@ public class AttendanceUseCaseTests
             QrErrorMessage = "کد QR منقضی شده است."
         };
 
-        var useCase = new CheckInUseCase(repository, currentUser, empLookup, locLookup);
+        var useCase = new CheckInUseCase(
+            repository,
+            currentUser,
+            empLookup,
+            AttendanceAuthenticationTestFactory.Create(locLookup, AttendanceMethod.GpsAndQr));
+
         var request = new CheckInRequest
         {
             Method = "QRCode",
-            QRCodeToken = "invalid_token"
+            QRCodeToken = "invalid_token",
+            Latitude = WorkLocationLatitude,
+            Longitude = WorkLocationLongitude,
+            Accuracy = 5.0
         };
 
         // Act & Assert
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() => useCase.ExecuteAsync(request));
+        var ex = await Assert.ThrowsAsync<AttendanceScanException>(() => useCase.ExecuteAsync(request));
+        Assert.Equal("QR_CODE_INVALID", ex.Code);
         Assert.Contains("منقضی", ex.Message);
+        Assert.Empty(await db.AttendanceRecords.ToListAsync());
     }
 
     [Fact]
@@ -179,16 +205,18 @@ public class AttendanceUseCaseTests
         var currentUser = new TestCurrentUserService();
         var empLookup = new TestEmployeeLookupService();
         var locLookup = new TestWorkLocationLookupService();
+        var authentication = AttendanceAuthenticationTestFactory.Create(locLookup, AttendanceMethod.GpsOnly);
 
-        var checkInUseCase = new CheckInUseCase(repository, currentUser, empLookup, locLookup);
-        var checkOutUseCase = new CheckOutUseCase(repository, currentUser, empLookup);
+        var checkInUseCase = new CheckInUseCase(repository, currentUser, empLookup, authentication);
+        var checkOutUseCase = new CheckOutUseCase(repository, currentUser, empLookup, authentication);
 
-        await checkInUseCase.ExecuteAsync(new CheckInRequest { Method = "GPS" });
+        await checkInUseCase.ExecuteAsync(GpsCheckInRequest());
 
         var checkOutRequest = new CheckOutRequest
         {
             Latitude = 35.6895,
             Longitude = 51.3892,
+            Accuracy = 8.0,
             Notes = "Finished work day"
         };
 
@@ -213,8 +241,13 @@ public class AttendanceUseCaseTests
         var repository = new AttendanceRecordRepository(db);
         var currentUser = new TestCurrentUserService();
         var empLookup = new TestEmployeeLookupService();
+        var locLookup = new TestWorkLocationLookupService();
 
-        var checkOutUseCase = new CheckOutUseCase(repository, currentUser, empLookup);
+        var checkOutUseCase = new CheckOutUseCase(
+            repository,
+            currentUser,
+            empLookup,
+            AttendanceAuthenticationTestFactory.Create(locLookup, AttendanceMethod.GpsAndQr));
 
         // Act & Assert
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => checkOutUseCase.ExecuteAsync(new CheckOutRequest()));
@@ -231,7 +264,11 @@ public class AttendanceUseCaseTests
         var empLookup = new TestEmployeeLookupService();
         var locLookup = new TestWorkLocationLookupService();
 
-        var checkInUseCase = new CheckInUseCase(repository, currentUser, empLookup, locLookup);
+        var checkInUseCase = new CheckInUseCase(
+            repository,
+            currentUser,
+            empLookup,
+            AttendanceAuthenticationTestFactory.Create(locLookup, AttendanceMethod.GpsOnly));
         var statusUseCase = new GetMyAttendanceStatusUseCase(repository, currentUser, empLookup);
 
         // Initial status should be null
@@ -239,7 +276,7 @@ public class AttendanceUseCaseTests
         Assert.Null(initial);
 
         // Check in
-        await checkInUseCase.ExecuteAsync(new CheckInRequest { Method = "GPS" });
+        await checkInUseCase.ExecuteAsync(GpsCheckInRequest());
 
         // Status should return active check-in
         var active = await statusUseCase.ExecuteAsync();

@@ -4,6 +4,7 @@ using AriaHR.Modules.Attendance.Application.Exceptions;
 using AriaHR.Modules.Attendance.Application.UseCases;
 using AriaHR.Modules.Attendance.Infrastructure.Persistence;
 using AriaHR.Modules.Attendance.Infrastructure.Repositories;
+using AriaHR.Shared.Enums;
 using AriaHR.Shared.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -21,6 +22,14 @@ public class LeaveAttendanceRestrictionTests
             .Options;
         return new AttendanceDbContext(options);
     }
+
+    private static CheckInRequest GpsCheckInRequest() => new()
+    {
+        Method = "GPS",
+        Latitude = 35.6892,
+        Longitude = 51.3890,
+        Accuracy = 10.0
+    };
 
     private class FakeCurrentUserService : ICurrentUserService
     {
@@ -52,9 +61,16 @@ public class LeaveAttendanceRestrictionTests
 
     private class FakeWorkLocationLookupService : IWorkLocationLookupService
     {
-        public Task<WorkLocationDetailsDto?> GetWorkLocationByIdAsync(Guid workLocationId, CancellationToken cancellationToken = default) => Task.FromResult<WorkLocationDetailsDto?>(null);
-        public Task<WorkLocationDetailsDto?> GetWorkLocationForOrganizationAsync(Guid organizationId, CancellationToken cancellationToken = default) => Task.FromResult<WorkLocationDetailsDto?>(null);
-        public Task<QrCodeValidationResultDto> ValidateQrCodeAsync(string qrCodeToken, Guid? expectedOrganizationId = null, DateTime? nowUtc = null, CancellationToken cancellationToken = default) => Task.FromResult(new QrCodeValidationResultDto(true, null, Guid.NewGuid(), Guid.NewGuid(), expectedOrganizationId, "Dynamic", null));
+        public Guid WorkLocationId { get; } = Guid.NewGuid();
+
+        public Task<WorkLocationDetailsDto?> GetWorkLocationByIdAsync(Guid workLocationId, CancellationToken cancellationToken = default)
+            => Task.FromResult<WorkLocationDetailsDto?>(new WorkLocationDetailsDto(workLocationId, Guid.NewGuid(), "Main Site", 35.6892m, 51.3890m, 500m, true, true, 5));
+
+        public Task<WorkLocationDetailsDto?> GetWorkLocationForOrganizationAsync(Guid organizationId, CancellationToken cancellationToken = default)
+            => Task.FromResult<WorkLocationDetailsDto?>(new WorkLocationDetailsDto(WorkLocationId, organizationId, "Main Site", 35.6892m, 51.3890m, 500m, true, true, 5));
+
+        public Task<QrCodeValidationResultDto> ValidateQrCodeAsync(string qrCodeToken, Guid? expectedOrganizationId = null, DateTime? nowUtc = null, CancellationToken cancellationToken = default)
+            => Task.FromResult(new QrCodeValidationResultDto(true, null, Guid.NewGuid(), WorkLocationId, expectedOrganizationId, "Dynamic", null));
     }
 
     private class FakeScanAttendanceUseCase : IScanAttendanceUseCase
@@ -96,12 +112,18 @@ public class LeaveAttendanceRestrictionTests
         var locLookup = new FakeWorkLocationLookupService();
         var leaveLookup = new FakeLeaveLookupService { IsOnLeave = true };
 
-        var useCase = new CheckInUseCase(repository, currentUser, empLookup, locLookup, leaveLookup);
+        var useCase = new CheckInUseCase(
+            repository,
+            currentUser,
+            empLookup,
+            AttendanceAuthenticationTestFactory.Create(locLookup, AttendanceMethod.GpsOnly),
+            leaveLookup);
 
         // Act & Assert
-        var ex = await Assert.ThrowsAsync<LeaveRestrictionException>(() => useCase.ExecuteAsync(new CheckInRequest()));
+        var ex = await Assert.ThrowsAsync<LeaveRestrictionException>(() => useCase.ExecuteAsync(GpsCheckInRequest()));
         Assert.Equal("ATTENDANCE_BLOCKED_BY_APPROVED_LEAVE", ex.ErrorCode);
         Assert.Contains("مرخصی", ex.Message);
+        Assert.Empty(await db.AttendanceRecords.ToListAsync());
     }
 
     [Fact]
@@ -114,12 +136,13 @@ public class LeaveAttendanceRestrictionTests
         var empLookup = new FakeEmployeeLookupService();
         var locLookup = new FakeWorkLocationLookupService();
         var leaveLookup = new FakeLeaveLookupService { IsOnLeave = false };
+        var authentication = AttendanceAuthenticationTestFactory.Create(locLookup, AttendanceMethod.GpsOnly);
 
-        var checkInUseCase = new CheckInUseCase(repository, currentUser, empLookup, locLookup, leaveLookup);
-        var checkOutUseCase = new CheckOutUseCase(repository, currentUser, empLookup, leaveLookup);
+        var checkInUseCase = new CheckInUseCase(repository, currentUser, empLookup, authentication, leaveLookup);
+        var checkOutUseCase = new CheckOutUseCase(repository, currentUser, empLookup, authentication, leaveLookup);
 
         // Check in when not on leave
-        await checkInUseCase.ExecuteAsync(new CheckInRequest());
+        await checkInUseCase.ExecuteAsync(GpsCheckInRequest());
 
         // Now employee's leave becomes active
         leaveLookup.IsOnLeave = true;
@@ -127,6 +150,11 @@ public class LeaveAttendanceRestrictionTests
         // Act & Assert CheckOut
         var ex = await Assert.ThrowsAsync<LeaveRestrictionException>(() => checkOutUseCase.ExecuteAsync(new CheckOutRequest()));
         Assert.Equal("ATTENDANCE_BLOCKED_BY_APPROVED_LEAVE", ex.ErrorCode);
+
+        // The active record must not have been closed.
+        var active = await repository.GetActiveCheckInByEmployeeIdAsync(empLookup.EmployeeId);
+        Assert.NotNull(active);
+        Assert.Null(active.CheckOutTime);
     }
 
     [Fact]
@@ -139,9 +167,10 @@ public class LeaveAttendanceRestrictionTests
         var empLookup = new FakeEmployeeLookupService();
         var locLookup = new FakeWorkLocationLookupService();
         var leaveLookup = new FakeLeaveLookupService { IsOnLeave = true };
+        var authentication = AttendanceAuthenticationTestFactory.Create(locLookup, AttendanceMethod.GpsOnly);
 
-        var checkInUseCase = new CheckInUseCase(repository, currentUser, empLookup, locLookup, leaveLookup);
-        var checkOutUseCase = new CheckOutUseCase(repository, currentUser, empLookup, leaveLookup);
+        var checkInUseCase = new CheckInUseCase(repository, currentUser, empLookup, authentication, leaveLookup);
+        var checkOutUseCase = new CheckOutUseCase(repository, currentUser, empLookup, authentication, leaveLookup);
         var statusUseCase = new GetMyAttendanceStatusUseCase(repository, currentUser, empLookup);
         var historyUseCase = new GetMyAttendanceHistoryUseCase(repository, currentUser, empLookup);
         var orgUseCase = new GetOrganizationAttendanceUseCase(repository, currentUser, empLookup);
@@ -152,12 +181,13 @@ public class LeaveAttendanceRestrictionTests
             checkOutUseCase,
             statusUseCase,
             historyUseCase,
+            new FakeGetMyAttendanceMethodUseCase(),
             orgUseCase,
             updateUseCase,
             new FakeScanAttendanceUseCase());
 
         // Act
-        var result = await controller.CheckIn(new CheckInRequest(), CancellationToken.None);
+        var result = await controller.CheckIn(GpsCheckInRequest(), CancellationToken.None);
 
         // Assert
         var badRequestResult = Assert.IsType<BadRequestObjectResult>(result);
@@ -166,5 +196,11 @@ public class LeaveAttendanceRestrictionTests
         Assert.Equal(StatusCodes.Status400BadRequest, problemDetails.Status);
         Assert.True(problemDetails.Extensions.ContainsKey("errorCode"));
         Assert.Equal("ATTENDANCE_BLOCKED_BY_APPROVED_LEAVE", problemDetails.Extensions["errorCode"]);
+    }
+
+    private sealed class FakeGetMyAttendanceMethodUseCase : IGetMyAttendanceMethodUseCase
+    {
+        public Task<AttendanceMethod> ExecuteAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(AttendanceMethod.GpsOnly);
     }
 }

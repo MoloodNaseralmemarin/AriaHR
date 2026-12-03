@@ -1,4 +1,5 @@
 using AriaHR.Modules.Organization.Domain.Enums;
+using AriaHR.Shared.Enums;
 
 namespace AriaHR.Modules.Organization.Application.DTOs;
 
@@ -27,6 +28,11 @@ public class OrganizationDto
     public bool IsManagerLoginEnabled { get; set; }
 
     public bool IsActive { get; set; }
+
+    /// <summary>
+    /// Center-level attendance authentication method: GPS_ONLY (1) or GPS_AND_QR (2).
+    /// </summary>
+    public AttendanceMethod AttendanceMethod { get; set; }
 
     /// <summary>Persisted explanation for the last deactivation.</summary>
     public string? DeactivationReason { get; set; }

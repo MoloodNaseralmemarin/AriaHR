@@ -13,6 +13,8 @@ using AriaHR.Modules.Organization.Domain.Enums;
 using AriaHR.Modules.Organization.Infrastructure.Persistence;
 using AriaHR.Modules.Organization.Infrastructure.Repositories;
 using AriaHR.Modules.Organization.Infrastructure.Security;
+using AriaHR.Modules.Organization.Infrastructure.Services;
+using AriaHR.Shared.Enums;
 using AriaHR.Shared.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -74,7 +76,9 @@ public class WorkLocationCreateTests
         return new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth"));
     }
 
-    private static async Task<Guid> SeedOrganizationAsync(OrganizationDbContext db)
+    private static async Task<Guid> SeedOrganizationAsync(
+        OrganizationDbContext db,
+        AttendanceMethod method = AttendanceMethod.GpsAndQr)
     {
         var orgId = Guid.NewGuid();
         db.Organizations.Add(new Domain.Entities.Organization
@@ -83,11 +87,37 @@ public class WorkLocationCreateTests
             Name = "Tehran Main Clinic",
             Code = "TMC-01",
             OrganizationType = OrganizationType.Clinic,
-            IsActive = true
+            IsActive = true,
+            AttendanceMethod = method
         });
 
         await db.SaveChangesAsync();
         return orgId;
+    }
+
+    private static WorkLocation BuildWorkLocation(
+        Guid organizationId,
+        string name,
+        bool isActive = true,
+        bool isDeleted = false,
+        DateTime? createdAtUtc = null)
+    {
+        return new WorkLocation
+        {
+            Id = Guid.NewGuid(),
+            OrganizationId = organizationId,
+            Name = name,
+            Latitude = 35.689200m,
+            Longitude = 51.389000m,
+            AllowedRadiusInMeters = 10m,
+            IsActive = isActive,
+            QrCodeMode = QrCodeMode.Static,
+            QrCodeIdentifier = "0123456789abcdef0123456789abcdef",
+            QrCodeEnabled = isActive,
+            QrRotationIntervalMinutes = 5,
+            CreatedAtUtc = createdAtUtc ?? DateTime.UtcNow,
+            IsDeleted = isDeleted
+        };
     }
 
     private static CreateWorkLocationRequest CreateRequest(decimal radius = 5m, string name = "Main Site") => new()
@@ -261,6 +291,201 @@ public class WorkLocationCreateTests
                 AllowedRadiusInMeters = 10m,
                 IsActive = true
             }, Guid.NewGuid(), Guid.NewGuid()));
+    }
+
+    [Fact]
+    public async Task UpdateAsync_DeactivatingLastQrWorkLocation_WhenCenterRequiresGpsAndQr_IsRejected()
+    {
+        using var db = GetInMemoryDbContext();
+        var orgId = await SeedOrganizationAsync(db);
+        var repository = new WorkLocationRepository(db);
+        var createUseCase = new CreateWorkLocationUseCase(repository, GetOptions());
+        var updateUseCase = new UpdateWorkLocationUseCase(repository, GetOptions());
+
+        var created = await createUseCase.ExecuteAsync(CreateRequest(), orgId, Guid.NewGuid());
+        Assert.True(created.QrCodeEnabled);
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => updateUseCase.ExecuteAsync(
+            created.Id,
+            new UpdateWorkLocationRequest
+            {
+                Name = "Main Site",
+                Latitude = 35.689200m,
+                Longitude = 51.389000m,
+                AllowedRadiusInMeters = 5m,
+                IsActive = false
+            },
+            Guid.NewGuid(),
+            orgId));
+
+        Assert.Contains("آخرین", ex.Message);
+
+        var stored = await db.WorkLocations.SingleAsync(w => w.Id == created.Id);
+        Assert.True(stored.IsActive);
+        Assert.True(stored.QrCodeEnabled);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_DeactivatingOneOfTwoQrWorkLocations_Succeeds()
+    {
+        using var db = GetInMemoryDbContext();
+        var orgId = await SeedOrganizationAsync(db);
+        var repository = new WorkLocationRepository(db);
+        var createUseCase = new CreateWorkLocationUseCase(repository, GetOptions());
+        var updateUseCase = new UpdateWorkLocationUseCase(repository, GetOptions());
+
+        var first = await createUseCase.ExecuteAsync(CreateRequest(5m, "Site A"), orgId, Guid.NewGuid());
+        var second = await createUseCase.ExecuteAsync(CreateRequest(5m, "Site B"), orgId, Guid.NewGuid());
+
+        var updated = await updateUseCase.ExecuteAsync(first.Id, new UpdateWorkLocationRequest
+        {
+            Name = "Site A",
+            Latitude = 35.689200m,
+            Longitude = 51.389000m,
+            AllowedRadiusInMeters = 5m,
+            IsActive = false
+        }, Guid.NewGuid(), orgId);
+
+        Assert.False(updated.IsActive);
+
+        var remaining = await db.WorkLocations.SingleAsync(w => w.Id == second.Id);
+        Assert.True(remaining.IsActive);
+        Assert.True(remaining.QrCodeEnabled);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_DeactivatingLastQrWorkLocation_WhenCenterIsGpsOnly_Succeeds()
+    {
+        using var db = GetInMemoryDbContext();
+        var orgId = await SeedOrganizationAsync(db, AttendanceMethod.GpsOnly);
+        var repository = new WorkLocationRepository(db);
+        var createUseCase = new CreateWorkLocationUseCase(repository, GetOptions());
+        var updateUseCase = new UpdateWorkLocationUseCase(repository, GetOptions());
+
+        var created = await createUseCase.ExecuteAsync(CreateRequest(), orgId, Guid.NewGuid());
+
+        var updated = await updateUseCase.ExecuteAsync(created.Id, new UpdateWorkLocationRequest
+        {
+            Name = "Main Site",
+            Latitude = 35.689200m,
+            Longitude = 51.389000m,
+            AllowedRadiusInMeters = 5m,
+            IsActive = false
+        }, Guid.NewGuid(), orgId);
+
+        Assert.False(updated.IsActive);
+        Assert.False(updated.QrCodeEnabled);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_DeactivatingLastQrWorkLocation_WhenAnotherLocationHasQrDisabled_IsRejected()
+    {
+        using var db = GetInMemoryDbContext();
+        var orgId = await SeedOrganizationAsync(db);
+        var repository = new WorkLocationRepository(db);
+        var createUseCase = new CreateWorkLocationUseCase(repository, GetOptions());
+        var updateUseCase = new UpdateWorkLocationUseCase(repository, GetOptions());
+
+        var created = await createUseCase.ExecuteAsync(CreateRequest(5m, "Site A"), orgId, Guid.NewGuid());
+
+        var disabledRequest = CreateRequest(5m, "Site B");
+        disabledRequest.QrCodeEnabled = false;
+        await createUseCase.ExecuteAsync(disabledRequest, orgId, Guid.NewGuid());
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() => updateUseCase.ExecuteAsync(
+            created.Id,
+            new UpdateWorkLocationRequest
+            {
+                Name = "Site A",
+                Latitude = 35.689200m,
+                Longitude = 51.389000m,
+                AllowedRadiusInMeters = 5m,
+                IsActive = false
+            },
+            Guid.NewGuid(),
+            orgId));
+
+        Assert.Contains("آخرین", ex.Message);
+
+        var stored = await db.WorkLocations.SingleAsync(w => w.Id == created.Id);
+        Assert.True(stored.IsActive);
+    }
+
+    [Fact]
+    public async Task Lookup_GpsOnlyCenter_SkipsInactiveLocation_AndReturnsActiveOne()
+    {
+        using var db = GetInMemoryDbContext();
+        var orgId = await SeedOrganizationAsync(db);
+
+        db.WorkLocations.Add(BuildWorkLocation(
+            orgId, "Old inactive site", isActive: false, createdAtUtc: DateTime.UtcNow.AddDays(-10)));
+        var active = BuildWorkLocation(orgId, "Active site", createdAtUtc: DateTime.UtcNow);
+        db.WorkLocations.Add(active);
+        await db.SaveChangesAsync();
+
+        var lookup = new WorkLocationLookupService(db, GetTokenService());
+        var resolved = await lookup.GetWorkLocationForOrganizationAsync(orgId);
+
+        Assert.NotNull(resolved);
+        Assert.Equal(active.Id, resolved!.Id);
+        Assert.Equal(orgId, resolved.OrganizationId);
+        Assert.True(resolved.IsActive);
+    }
+
+    [Fact]
+    public async Task Lookup_MultiLocationCenter_PrefersOldestActiveLocation()
+    {
+        using var db = GetInMemoryDbContext();
+        var orgId = await SeedOrganizationAsync(db);
+
+        var oldestActive = BuildWorkLocation(orgId, "First active", createdAtUtc: DateTime.UtcNow.AddDays(-2));
+        var newestActive = BuildWorkLocation(orgId, "Second active", createdAtUtc: DateTime.UtcNow);
+        db.WorkLocations.AddRange(oldestActive, newestActive);
+        await db.SaveChangesAsync();
+
+        var lookup = new WorkLocationLookupService(db, GetTokenService());
+        var resolved = await lookup.GetWorkLocationForOrganizationAsync(orgId);
+
+        Assert.NotNull(resolved);
+        Assert.Equal(oldestActive.Id, resolved!.Id);
+    }
+
+    [Fact]
+    public async Task Lookup_CenterWithOnlyInactiveLocations_ReturnsNull()
+    {
+        using var db = GetInMemoryDbContext();
+        var orgId = await SeedOrganizationAsync(db);
+
+        db.WorkLocations.Add(BuildWorkLocation(orgId, "Inactive A", isActive: false));
+        db.WorkLocations.Add(BuildWorkLocation(orgId, "Inactive B", isActive: false));
+        await db.SaveChangesAsync();
+
+        var lookup = new WorkLocationLookupService(db, GetTokenService());
+        var resolved = await lookup.GetWorkLocationForOrganizationAsync(orgId);
+
+        Assert.Null(resolved);
+    }
+
+    [Fact]
+    public async Task Lookup_IgnoresDeletedLocationsAndOtherCenters()
+    {
+        using var db = GetInMemoryDbContext();
+        var orgId = await SeedOrganizationAsync(db);
+        var otherOrgId = await SeedOrganizationAsync(db);
+
+        db.WorkLocations.Add(BuildWorkLocation(
+            orgId, "Deleted site", isActive: true, isDeleted: true, createdAtUtc: DateTime.UtcNow.AddDays(-5)));
+        db.WorkLocations.Add(BuildWorkLocation(otherOrgId, "Other center site", createdAtUtc: DateTime.UtcNow.AddDays(-4)));
+        var active = BuildWorkLocation(orgId, "Own active site", createdAtUtc: DateTime.UtcNow);
+        db.WorkLocations.Add(active);
+        await db.SaveChangesAsync();
+
+        var lookup = new WorkLocationLookupService(db, GetTokenService());
+        var resolved = await lookup.GetWorkLocationForOrganizationAsync(orgId);
+
+        Assert.NotNull(resolved);
+        Assert.Equal(active.Id, resolved!.Id);
+        Assert.Equal(orgId, resolved.OrganizationId);
     }
 
     [Fact]

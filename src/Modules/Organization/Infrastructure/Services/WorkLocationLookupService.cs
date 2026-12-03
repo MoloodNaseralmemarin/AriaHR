@@ -33,10 +33,15 @@ public class WorkLocationLookupService : IWorkLocationLookupService
         Guid organizationId,
         CancellationToken cancellationToken = default)
     {
+        // GPS-only employees have no assigned work location, so any active location of their own
+        // center is a valid geofence. Inactive locations must never be selected: resolving one would
+        // reject every check-in and lock employees out of a multi-location center. The ordering keeps
+        // the choice deterministic for centers with several active locations.
         var wl = await _dbContext.WorkLocations
             .AsNoTracking()
-            .Where(w => !w.IsDeleted && w.OrganizationId == organizationId)
+            .Where(w => !w.IsDeleted && w.IsActive && w.OrganizationId == organizationId)
             .OrderBy(w => w.CreatedAtUtc)
+            .ThenBy(w => w.Id)
             .FirstOrDefaultAsync(cancellationToken);
 
         return wl == null ? null : Map(wl);

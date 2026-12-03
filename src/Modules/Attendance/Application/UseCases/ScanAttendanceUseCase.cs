@@ -1,3 +1,4 @@
+using AriaHR.Modules.Attendance.Application.Authentication;
 using AriaHR.Modules.Attendance.Application.DTOs;
 using AriaHR.Modules.Attendance.Application.Exceptions;
 using AriaHR.Modules.Attendance.Application.Geofencing;
@@ -5,6 +6,7 @@ using AriaHR.Modules.Attendance.Application.Options;
 using AriaHR.Modules.Attendance.Application.Repositories;
 using AriaHR.Modules.Attendance.Application.Shifts;
 using AriaHR.Modules.Attendance.Domain.Entities;
+using AriaHR.Shared.Enums;
 using AriaHR.Shared.Services;
 using AriaHR.Shared.Utils;
 using Microsoft.Extensions.Logging;
@@ -14,8 +16,8 @@ namespace AriaHR.Modules.Attendance.Application.UseCases;
 
 /// <summary>
 /// QR + GPS attendance scan.
-/// The employee identity comes from JWT claims; the work location coordinates, allowed radius and shift rules
-/// are always read from the database and every validation decision is made on the server.
+/// The employee identity and the center's attendance method are resolved on the server, and every
+/// authentication decision is made by the shared attendance authentication gate.
 /// </summary>
 public class ScanAttendanceUseCase : IScanAttendanceUseCase
 {
@@ -25,35 +27,29 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
     private readonly IAttendanceRecordRepository _repository;
     private readonly ICurrentUserService _currentUserService;
     private readonly IEmployeeLookupService _employeeLookupService;
-    private readonly IWorkLocationLookupService _workLocationLookupService;
-    private readonly GpsValidationOptions _gpsOptions;
+    private readonly IAttendanceAuthenticationService _authenticationService;
     private readonly AttendancePolicyOptions _policyOptions;
     private readonly IShiftLookupService? _shiftLookupService;
     private readonly ILeaveLookupService? _leaveLookupService;
-    private readonly IOrganizationLookupService? _organizationLookupService;
     private readonly ILogger<ScanAttendanceUseCase>? _logger;
 
     public ScanAttendanceUseCase(
         IAttendanceRecordRepository repository,
         ICurrentUserService currentUserService,
         IEmployeeLookupService employeeLookupService,
-        IWorkLocationLookupService workLocationLookupService,
-        IOptions<GpsValidationOptions> gpsOptions,
+        IAttendanceAuthenticationService authenticationService,
         IOptions<AttendancePolicyOptions> policyOptions,
         IShiftLookupService? shiftLookupService = null,
         ILeaveLookupService? leaveLookupService = null,
-        IOrganizationLookupService? organizationLookupService = null,
         ILogger<ScanAttendanceUseCase>? logger = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _currentUserService = currentUserService ?? throw new ArgumentNullException(nameof(currentUserService));
         _employeeLookupService = employeeLookupService ?? throw new ArgumentNullException(nameof(employeeLookupService));
-        _workLocationLookupService = workLocationLookupService ?? throw new ArgumentNullException(nameof(workLocationLookupService));
-        _gpsOptions = gpsOptions?.Value ?? new GpsValidationOptions();
+        _authenticationService = authenticationService ?? throw new ArgumentNullException(nameof(authenticationService));
         _policyOptions = policyOptions?.Value ?? new AttendancePolicyOptions();
         _shiftLookupService = shiftLookupService;
         _leaveLookupService = leaveLookupService;
-        _organizationLookupService = organizationLookupService;
         _logger = logger;
     }
 
@@ -82,18 +78,6 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
         }
 
         var (employeeId, organizationId) = employeeDetails.Value;
-
-        var attendanceMethod = _organizationLookupService == null
-            ? AriaHR.Shared.Enums.AttendanceMethod.Both
-            : await _organizationLookupService.GetAttendanceMethodAsync(organizationId, cancellationToken);
-
-        if (attendanceMethod == AriaHR.Shared.Enums.AttendanceMethod.GpsOnly)
-        {
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.InvalidRequest,
-                "ثبت تردد با QR Code در این مرکز مجاز نیست.",
-                400);
-        }
 
         DateTime nowUtc = DateTime.UtcNow;
 
@@ -135,114 +119,25 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
                 400);
         }
 
-        // 1) QR authenticity, enabled state, mode and expiration.
-        var qrValidation = await _workLocationLookupService.ValidateQrCodeAsync(
-            request.QRCodeToken ?? string.Empty,
-            organizationId,
-            nowUtc,
+        // Method, QR authenticity and the GPS gate are all decided server-side. The scan endpoint is
+        // inherently a QR attempt, so it is rejected outright in a GPS_ONLY center.
+        var authentication = await _authenticationService.AuthenticateAsync(
+            new AttendanceAuthenticationInput(
+                organizationId,
+                request.Latitude,
+                request.Longitude,
+                request.GpsAccuracyInMeters,
+                request.LocationTimestampUtc,
+                WorkLocationId: null,
+                request.QRCodeToken,
+                nowUtc,
+                RequireLocationTimestamp: true),
             cancellationToken);
 
-        if (!qrValidation.IsValid)
-        {
-            string code = string.IsNullOrWhiteSpace(qrValidation.ErrorCode)
-                ? AttendanceErrorCodes.QrCodeInvalid
-                : qrValidation.ErrorCode!;
-
-            int status = code switch
-            {
-                AttendanceErrorCodes.EmployeeNotAuthorized => 403,
-                AttendanceErrorCodes.WorkLocationNotFound => 404,
-                _ => 400
-            };
-
-            throw new AttendanceScanException(
-                code,
-                qrValidation.ErrorMessage ?? "کد کیوآر معتبر نمی‌باشد.",
-                status);
-        }
-
-        if (!qrValidation.WorkLocationId.HasValue || qrValidation.WorkLocationId.Value == Guid.Empty)
-        {
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.WorkLocationNotFound,
-                "محل کار مرتبط با کد کیوآر یافت نشد.",
-                404);
-        }
-
-        // 2) Official work location configuration.
-        var workLocation = await _workLocationLookupService.GetWorkLocationByIdAsync(
-            qrValidation.WorkLocationId.Value,
-            cancellationToken);
-
-        if (workLocation == null)
-        {
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.WorkLocationNotFound,
-                "محل کار مرتبط با کد کیوآر یافت نشد.",
-                404);
-        }
-
-        if (!workLocation.IsActive)
-        {
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.WorkLocationInactive,
-                "محل کار مورد نظر غیرفعال است.",
-                400,
-                BuildLocationData(workLocation.Id, workLocation.Name, workLocation.AllowedRadiusInMeters));
-        }
-
-        // 3) Employee must belong to the work location's center/organization.
-        if (workLocation.OrganizationId != organizationId)
-        {
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.EmployeeNotAuthorized,
-                "شما مجاز به ثبت تردد در این محل کار نیستید.",
-                403);
-        }
-
-        // 4) GPS validation (missing, ranges, accuracy, freshness).
-        var gps = ValidateGps(request, nowUtc, workLocation);
-
-        // 5) Server-side geofence evaluation (Gate R2: uncertainty-aware membership).
-        double distanceMeters = GeoDistanceCalculator.CalculateDistanceInMeters(
-            gps.Latitude,
-            gps.Longitude,
-            (double)workLocation.Latitude,
-            (double)workLocation.Longitude);
-
-        double allowedRadius = (double)workLocation.AllowedRadiusInMeters;
-        var geofence = GeofenceEvaluator.Evaluate(
-            distanceMeters,
-            gps.AccuracyInMeters,
-            allowedRadius,
-            _gpsOptions.MaxAssumedUncertaintyMeters);
-
-        // Coordinates are never logged; only the derived geofence facts are.
-        _logger?.LogInformation(
-            "Attendance geofence evaluated: distance={DistanceMeters:F1}m accuracy={AccuracyMeters:F1}m uncertaintyCredit={UncertaintyCreditMeters:F1}m effectiveDistance={EffectiveDistanceMeters:F1}m radius={AllowedRadiusMeters:F1}m outcome={GeofenceOutcome}",
-            geofence.DistanceInMeters,
-            gps.AccuracyInMeters,
-            geofence.UncertaintyCreditMeters,
-            geofence.EffectiveDistanceInMeters,
-            allowedRadius,
-            geofence.Outcome);
-
-        if (geofence.Outcome == GeofenceOutcome.Outside)
-        {
-            var data = BuildLocationData(
-                workLocation.Id,
-                workLocation.Name,
-                workLocation.AllowedRadiusInMeters,
-                distanceMeters,
-                gps.AccuracyInMeters,
-                geofence);
-
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.OutsideAllowedRadius,
-                "شما خارج از محدوده مجاز محل کار هستید.",
-                400,
-                data);
-        }
+        var workLocation = authentication.WorkLocation;
+        var gps = authentication.Gps;
+        var geofence = authentication.Geofence;
+        double distanceMeters = authentication.DistanceInMeters;
 
         var activeRecord = await _repository.GetActiveCheckInByEmployeeIdAsync(employeeId, cancellationToken);
         string attendanceAction = ResolveAction(request.AttendanceAction, activeRecord != null);
@@ -269,10 +164,10 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
             throw new LeaveRestrictionException();
         }
 
-        // 6) Shift assignment and working window.
+        // Shift assignment and working window.
         var shiftEvaluation = await ValidateShiftAsync(employeeId, attendanceAction, nowUtc, cancellationToken);
 
-        // 7) Persist only after every validation passed.
+        // Persist only after every validation passed.
         if (attendanceAction == CheckInAction)
         {
             var record = new AttendanceRecord
@@ -281,15 +176,15 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
                 OrganizationId = organizationId,
                 EmployeeId = employeeId,
                 CheckInTime = nowUtc,
-                CheckInLatitude = (double)request.Latitude!.Value,
-                CheckInLongitude = (double)request.Longitude!.Value,
-                CheckInAccuracy = request.GpsAccuracyInMeters,
+                CheckInLatitude = gps.Latitude,
+                CheckInLongitude = gps.Longitude,
+                CheckInAccuracy = gps.AccuracyInMeters,
                 CheckInDistanceInMeters = distanceMeters,
                 CheckInLocationTimestampUtc = gps.LocationTimestampUtc,
                 CheckInIdempotencyKey = idempotencyKey,
                 WorkLocationId = workLocation.Id,
-                QRCodeId = qrValidation.QRCodeId,
-                Method = "QRCode",
+                QRCodeId = authentication.QrCodeId,
+                Method = authentication.Method == AttendanceMethod.GpsOnly ? "GPS" : "QRCode",
                 Status = "Present",
                 IsWithinGeofence = true,
                 DeviceInfo = request.DeviceInfo,
@@ -308,9 +203,9 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
 
         var active = activeRecord!;
         active.CheckOutTime = nowUtc;
-        active.CheckOutLatitude = (double)request.Latitude!.Value;
-        active.CheckOutLongitude = (double)request.Longitude!.Value;
-        active.CheckOutAccuracy = request.GpsAccuracyInMeters;
+        active.CheckOutLatitude = gps.Latitude;
+        active.CheckOutLongitude = gps.Longitude;
+        active.CheckOutAccuracy = gps.AccuracyInMeters;
         active.CheckOutDistanceInMeters = distanceMeters;
         active.CheckOutLocationTimestampUtc = gps.LocationTimestampUtc;
         active.CheckOutIdempotencyKey = idempotencyKey;
@@ -344,96 +239,6 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
             AttendanceErrorCodes.AttendanceRegistered,
             "خروج شما با موفقیت ثبت شد",
             BuildData(active, workLocation, CheckOutAction, distanceMeters, isLate: false, isEarlyDeparture: shiftEvaluation.IsEarlyDeparture, isReplay: false, shiftName: shiftEvaluation.ShiftName, geofence: geofence, gpsAccuracy: gps.AccuracyInMeters));
-    }
-
-    private GpsReading ValidateGps(
-        ScanAttendanceRequest request,
-        DateTime nowUtc,
-        WorkLocationDetailsDto workLocation)
-    {
-        if (!request.Latitude.HasValue || !request.Longitude.HasValue)
-        {
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.LocationUnavailable,
-                "اطلاعات موقعیت مکانی ارسال نشده است. لطفاً دسترسی به موقعیت مکانی را فعال کنید.",
-                400,
-                BuildLocationData(workLocation.Id, workLocation.Name, workLocation.AllowedRadiusInMeters));
-        }
-
-        double latitude = (double)request.Latitude.Value;
-        double longitude = (double)request.Longitude.Value;
-
-        if (!GeoDistanceCalculator.IsValidLatitude(latitude) || !GeoDistanceCalculator.IsValidLongitude(longitude))
-        {
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.LocationCoordinatesInvalid,
-                "مختصات جغرافیایی ارسال شده معتبر نمی‌باشد.",
-                400,
-                BuildLocationData(workLocation.Id, workLocation.Name, workLocation.AllowedRadiusInMeters, gpsAccuracy: request.GpsAccuracyInMeters));
-        }
-
-        double? reportedAccuracy = request.GpsAccuracyInMeters;
-        if (!reportedAccuracy.HasValue ||
-            double.IsNaN(reportedAccuracy.Value) ||
-            double.IsInfinity(reportedAccuracy.Value) ||
-            reportedAccuracy.Value < 0)
-        {
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.LocationCoordinatesInvalid,
-                "دقت موقعیت مکانی ارسال شده معتبر نمی‌باشد.",
-                400,
-                BuildLocationData(
-                    workLocation.Id,
-                    workLocation.Name,
-                    workLocation.AllowedRadiusInMeters,
-                    gpsAccuracy: reportedAccuracy));
-        }
-
-        double accuracyInMeters = reportedAccuracy.Value;
-
-        // Gate R1: absolute accuracy admission. This is intentionally independent of the allowed radius;
-        // a work location's 10 m radius says nothing about how precise a consumer GPS fix can be indoors.
-        if (accuracyInMeters > _gpsOptions.MaxGpsAccuracyInMeters)
-        {
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.LocationAccuracyInsufficient,
-                "دقت موقعیت مکانی کافی نیست. لطفاً در فضای باز قرار بگیرید و دوباره تلاش کنید.",
-                400,
-                BuildLocationData(
-                    workLocation.Id,
-                    workLocation.Name,
-                    workLocation.AllowedRadiusInMeters,
-                    gpsAccuracy: accuracyInMeters));
-        }
-
-        if (!request.LocationTimestampUtc.HasValue)
-        {
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.LocationTimestampInvalid,
-                "زمان ثبت موقعیت مکانی ارسال نشده است.",
-                400,
-                BuildLocationData(workLocation.Id, workLocation.Name, workLocation.AllowedRadiusInMeters));
-        }
-
-        DateTime locationTimestampUtc = NormalizeUtc(request.LocationTimestampUtc.Value);
-
-        if (locationTimestampUtc > nowUtc.AddSeconds(_gpsOptions.MaxFutureSkewSeconds))
-        {
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.LocationTimestampInvalid,
-                "زمان موقعیت مکانی نمی‌تواند در آینده باشد.",
-                400);
-        }
-
-        if (locationTimestampUtc < nowUtc.AddSeconds(-_gpsOptions.MaxLocationAgeSeconds))
-        {
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.LocationDataExpired,
-                "اطلاعات موقعیت مکانی قدیمی است. لطفاً موقعیت خود را به‌روزرسانی کنید.",
-                400);
-        }
-
-        return new GpsReading(latitude, longitude, locationTimestampUtc, accuracyInMeters);
     }
 
     private async Task<ShiftEvaluation> ValidateShiftAsync(
@@ -492,7 +297,7 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
         WorkLocationDetailsDto? workLocation = null;
         if (record.WorkLocationId.HasValue)
         {
-            workLocation = await _workLocationLookupService.GetWorkLocationByIdAsync(record.WorkLocationId.Value, cancellationToken);
+            workLocation = await _authenticationService.GetWorkLocationAsync(record.WorkLocationId.Value, cancellationToken);
         }
 
         var data = new AttendanceScanData
@@ -501,9 +306,8 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
             WorkLocationId = record.WorkLocationId,
             WorkLocationName = workLocation?.Name,
             AttendanceAction = action,
-            DistanceInMeters = action == CheckInAction
-                ? ToMeters(record.CheckInDistanceInMeters)
-                : ToMeters(record.CheckOutDistanceInMeters),
+            DistanceInMeters = AttendanceScanDataFactory.ToMeters(
+                action == CheckInAction ? record.CheckInDistanceInMeters : record.CheckOutDistanceInMeters),
             AllowedRadiusInMeters = workLocation?.AllowedRadiusInMeters,
             RegisteredAtUtc = action == CheckInAction ? record.CheckInTime : record.CheckOutTime,
             AttendanceStatus = record.Status,
@@ -534,10 +338,10 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
             WorkLocationId = workLocation.Id,
             WorkLocationName = workLocation.Name,
             AttendanceAction = action,
-            DistanceInMeters = ToMeters(distanceMeters),
+            DistanceInMeters = AttendanceScanDataFactory.ToMeters(distanceMeters),
             AllowedRadiusInMeters = workLocation.AllowedRadiusInMeters,
             GpsAccuracyInMeters = gpsAccuracy,
-            EffectiveDistanceMeters = geofence.HasValue ? ToMeters(geofence.Value.EffectiveDistanceInMeters) : null,
+            EffectiveDistanceMeters = AttendanceScanDataFactory.ToMeters(geofence?.EffectiveDistanceInMeters),
             UncertaintyCreditMeters = geofence?.UncertaintyCreditMeters,
             GeofenceOutcome = geofence?.Outcome.ToString(),
             RegisteredAtUtc = action == CheckInAction ? record.CheckInTime : record.CheckOutTime,
@@ -547,39 +351,6 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
             ShiftName = shiftName,
             IsReplay = isReplay
         };
-    }
-
-    private static AttendanceScanData BuildLocationData(
-        Guid workLocationId,
-        string workLocationName,
-        decimal allowedRadiusInMeters,
-        double? distanceMeters = null,
-        double? gpsAccuracy = null,
-        GeofenceEvaluation? geofence = null)
-    {
-        return new AttendanceScanData
-        {
-            WorkLocationId = workLocationId,
-            WorkLocationName = workLocationName,
-            AllowedRadiusInMeters = allowedRadiusInMeters,
-            DistanceInMeters = distanceMeters.HasValue ? ToMeters(distanceMeters.Value) : null,
-            GpsAccuracyInMeters = gpsAccuracy,
-            EffectiveDistanceMeters = geofence.HasValue ? ToMeters(geofence.Value.EffectiveDistanceInMeters) : null,
-            UncertaintyCreditMeters = geofence?.UncertaintyCreditMeters,
-            GeofenceOutcome = geofence?.Outcome.ToString()
-        };
-    }
-
-    private static decimal ToMeters(double? value)
-    {
-        return value.HasValue
-            ? Math.Round((decimal)value.Value, 1, MidpointRounding.AwayFromZero)
-            : 0m;
-    }
-
-    private static decimal ToMeters(double value)
-    {
-        return Math.Round((decimal)value, 1, MidpointRounding.AwayFromZero);
     }
 
     private static string ResolveAction(string? requestedAction, bool hasActiveCheckIn)
@@ -605,18 +376,6 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
             "نوع عملیات تردد باید CheckIn یا CheckOut باشد.",
             400);
     }
-
-    private static DateTime NormalizeUtc(DateTime value)
-    {
-        return value.Kind switch
-        {
-            DateTimeKind.Utc => value,
-            DateTimeKind.Local => value.ToUniversalTime(),
-            _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
-        };
-    }
-
-    private readonly record struct GpsReading(double Latitude, double Longitude, DateTime LocationTimestampUtc, double AccuracyInMeters);
 
     private readonly record struct ShiftEvaluation(bool IsLate, bool IsEarlyDeparture, string? ShiftName);
 }

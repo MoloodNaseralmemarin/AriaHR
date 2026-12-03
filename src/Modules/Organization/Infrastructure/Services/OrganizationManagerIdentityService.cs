@@ -5,7 +5,9 @@ using AriaHR.Modules.Identity.Infrastructure.Persistence;
 using AriaHR.Modules.Organization.Application.DTOs;
 using AriaHR.Modules.Organization.Application.Helpers;
 using AriaHR.Modules.Organization.Application.Services;
+using AriaHR.Modules.Organization.Application.Validators;
 using AriaHR.Modules.Organization.Domain.Enums;
+using AriaHR.Shared.Enums;
 using AriaHR.Modules.Organization.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -119,6 +121,8 @@ public class OrganizationManagerIdentityService : IOrganizationManagerIdentitySe
             throw new ArgumentException("فرمت ایمیل مدیر مرکز نامعتبر است.", nameof(request.ManagerEmail));
         }
 
+        var attendanceMethod = AttendanceMethodInputValidator.Validate(request.AttendanceMethod);
+
         // 1. Resolve CenterManager role early before beginning transactions or modifying persistent data
         var centerManagerRole = await _identityDbContext.Roles
             .FirstOrDefaultAsync(r => r.Name == "CenterManager", cancellationToken);
@@ -180,6 +184,7 @@ public class OrganizationManagerIdentityService : IOrganizationManagerIdentitySe
                 ManagerFirstName = request.ManagerFirstName.Trim(),
                 ManagerLastName = request.ManagerLastName.Trim(),
                 ManagerMobile = normalizedMobile,
+                AttendanceMethod = attendanceMethod,
                 IsActive = request.IsActive,
                 CreatedAtUtc = DateTime.UtcNow,
                 CreatedByUserId = createdByUserId
@@ -279,6 +284,7 @@ public class OrganizationManagerIdentityService : IOrganizationManagerIdentitySe
                 ManagerLastName = organization.ManagerLastName,
                 ManagerMobile = organization.ManagerMobile,
                 IsActive = organization.IsActive,
+                AttendanceMethod = organization.AttendanceMethod,
                 CreatedAtUtc = organization.CreatedAtUtc,
                 CreatedByUserId = organization.CreatedByUserId
             };

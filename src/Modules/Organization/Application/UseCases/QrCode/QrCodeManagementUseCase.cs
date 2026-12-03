@@ -126,6 +126,15 @@ public class QrCodeManagementUseCase : IQrCodeManagementUseCase
     {
         var workLocation = await LoadAsync(workLocationId, targetOrganizationId, forUpdate: true, cancellationToken);
 
+        if (!enabled && workLocation.QrCodeEnabled)
+        {
+            await AttendanceMethodInputValidator.EnsureQrRemovalAllowedAsync(
+                workLocation.OrganizationId,
+                workLocation.Id,
+                _workLocationRepository,
+                cancellationToken);
+        }
+
         if (enabled)
         {
             if (!workLocation.IsActive)

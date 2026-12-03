@@ -31,9 +31,10 @@ public class Organization : BaseEntity
     public OrganizationType OrganizationType { get; set; }
 
     /// <summary>
-    /// Center-level attendance method selected by the Center Manager.
+    /// Center-level attendance authentication method.
+    /// GPS_AND_QR is the fail-closed default because it requires both authentication factors.
     /// </summary>
-    public AttendanceMethod AttendanceMethod { get; set; } = AttendanceMethod.Both;
+    public AttendanceMethod AttendanceMethod { get; set; } = AttendanceMethod.GpsAndQr;
     public OrganizationType Type { get => OrganizationType; set => OrganizationType = value; }
 
     public ICollection<Branch> Branches { get; set; } = new List<Branch>();

@@ -1,3 +1,4 @@
+using AriaHR.Modules.Attendance.Application.Authentication;
 using AriaHR.Modules.Attendance.Application.DTOs;
 using AriaHR.Modules.Attendance.Application.Exceptions;
 using AriaHR.Modules.Attendance.Application.Repositories;
@@ -10,17 +11,20 @@ public class CheckOutUseCase : ICheckOutUseCase
     private readonly IAttendanceRecordRepository _repository;
     private readonly ICurrentUserService _currentUserService;
     private readonly IEmployeeLookupService _employeeLookupService;
+    private readonly IAttendanceAuthenticationService _authenticationService;
     private readonly ILeaveLookupService? _leaveLookupService;
 
     public CheckOutUseCase(
         IAttendanceRecordRepository repository,
         ICurrentUserService currentUserService,
         IEmployeeLookupService employeeLookupService,
+        IAttendanceAuthenticationService authenticationService,
         ILeaveLookupService? leaveLookupService = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _currentUserService = currentUserService ?? throw new ArgumentNullException(nameof(currentUserService));
         _employeeLookupService = employeeLookupService ?? throw new ArgumentNullException(nameof(employeeLookupService));
+        _authenticationService = authenticationService ?? throw new ArgumentNullException(nameof(authenticationService));
         _leaveLookupService = leaveLookupService;
     }
 
@@ -43,7 +47,7 @@ public class CheckOutUseCase : ICheckOutUseCase
             throw new InvalidOperationException("اطلاعات کارمندی برای کاربر جاری یافت نشد.");
         }
 
-        var (employeeId, _) = employeeDetails.Value;
+        var (employeeId, organizationId) = employeeDetails.Value;
 
         var nowUtc = DateTime.UtcNow;
 
@@ -58,10 +62,27 @@ public class CheckOutUseCase : ICheckOutUseCase
             throw new InvalidOperationException("تردد ورودی فعال برای خروج یافت نشد.");
         }
 
+        // Check-out requires exactly the same authenticated attendance attempt as check-in.
+        var authentication = await _authenticationService.AuthenticateAsync(
+            new AttendanceAuthenticationInput(
+                organizationId,
+                (decimal?)request.Latitude,
+                (decimal?)request.Longitude,
+                request.Accuracy,
+                request.LocationTimestampUtc,
+                request.WorkLocationId,
+                request.QRCodeToken,
+                nowUtc,
+                RequireLocationTimestamp: false),
+            cancellationToken);
+
         activeRecord.CheckOutTime = nowUtc;
-        if (request.Latitude.HasValue) activeRecord.CheckOutLatitude = request.Latitude;
-        if (request.Longitude.HasValue) activeRecord.CheckOutLongitude = request.Longitude;
-        if (request.Accuracy.HasValue) activeRecord.CheckOutAccuracy = request.Accuracy;
+        activeRecord.CheckOutLatitude = authentication.Gps.Latitude;
+        activeRecord.CheckOutLongitude = authentication.Gps.Longitude;
+        activeRecord.CheckOutAccuracy = authentication.Gps.AccuracyInMeters;
+        activeRecord.CheckOutDistanceInMeters = authentication.DistanceInMeters;
+        activeRecord.CheckOutLocationTimestampUtc = authentication.Gps.LocationTimestampUtc;
+        activeRecord.WorkLocationId ??= authentication.WorkLocation.Id;
 
         if (!string.IsNullOrWhiteSpace(request.DeviceInfo))
         {

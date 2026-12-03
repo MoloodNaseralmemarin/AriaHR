@@ -17,6 +17,7 @@ public class AttendanceController : ControllerBase
     private readonly ICheckOutUseCase _checkOutUseCase;
     private readonly IGetMyAttendanceStatusUseCase _getMyAttendanceStatusUseCase;
     private readonly IGetMyAttendanceHistoryUseCase _getMyAttendanceHistoryUseCase;
+    private readonly IGetMyAttendanceMethodUseCase _getMyAttendanceMethodUseCase;
     private readonly IGetOrganizationAttendanceUseCase _getOrganizationAttendanceUseCase;
     private readonly IUpdateAttendanceStatusUseCase _updateAttendanceStatusUseCase;
     private readonly IScanAttendanceUseCase _scanAttendanceUseCase;
@@ -26,6 +27,7 @@ public class AttendanceController : ControllerBase
         ICheckOutUseCase checkOutUseCase,
         IGetMyAttendanceStatusUseCase getMyAttendanceStatusUseCase,
         IGetMyAttendanceHistoryUseCase getMyAttendanceHistoryUseCase,
+        IGetMyAttendanceMethodUseCase getMyAttendanceMethodUseCase,
         IGetOrganizationAttendanceUseCase getOrganizationAttendanceUseCase,
         IUpdateAttendanceStatusUseCase updateAttendanceStatusUseCase,
         IScanAttendanceUseCase scanAttendanceUseCase)
@@ -34,6 +36,7 @@ public class AttendanceController : ControllerBase
         _checkOutUseCase = checkOutUseCase ?? throw new ArgumentNullException(nameof(checkOutUseCase));
         _getMyAttendanceStatusUseCase = getMyAttendanceStatusUseCase ?? throw new ArgumentNullException(nameof(getMyAttendanceStatusUseCase));
         _getMyAttendanceHistoryUseCase = getMyAttendanceHistoryUseCase ?? throw new ArgumentNullException(nameof(getMyAttendanceHistoryUseCase));
+        _getMyAttendanceMethodUseCase = getMyAttendanceMethodUseCase ?? throw new ArgumentNullException(nameof(getMyAttendanceMethodUseCase));
         _getOrganizationAttendanceUseCase = getOrganizationAttendanceUseCase ?? throw new ArgumentNullException(nameof(getOrganizationAttendanceUseCase));
         _updateAttendanceStatusUseCase = updateAttendanceStatusUseCase ?? throw new ArgumentNullException(nameof(updateAttendanceStatusUseCase));
         _scanAttendanceUseCase = scanAttendanceUseCase ?? throw new ArgumentNullException(nameof(scanAttendanceUseCase));
@@ -127,6 +130,10 @@ public class AttendanceController : ControllerBase
                 Extensions = { ["errorCode"] = ex.ErrorCode }
             });
         }
+        catch (AttendanceScanException ex)
+        {
+            return BuildAuthenticationFailure(ex);
+        }
         catch (InvalidOperationException ex)
         {
             var problemDetails = new ProblemDetails
@@ -192,6 +199,10 @@ public class AttendanceController : ControllerBase
                 Extensions = { ["errorCode"] = ex.ErrorCode }
             });
         }
+        catch (AttendanceScanException ex)
+        {
+            return BuildAuthenticationFailure(ex);
+        }
         catch (InvalidOperationException ex)
         {
             var problemDetails = new ProblemDetails
@@ -214,6 +225,63 @@ public class AttendanceController : ControllerBase
             {
                 Status = StatusCodes.Status403Forbidden,
                 Title = "دسترسی غیرمجاز",
+                Detail = ex.Message
+            });
+        }
+    }
+
+    /// <summary>
+    /// Maps an attendance authentication rejection to ProblemDetails so the client receives the stable
+    /// error code and the derived location facts, never a successful attendance response.
+    /// </summary>
+    private IActionResult BuildAuthenticationFailure(AttendanceScanException ex)
+    {
+        var problemDetails = new ProblemDetails
+        {
+            Status = ex.StatusCode,
+            Title = "احراز هویت حضور ناموفق",
+            Detail = ex.Message,
+            Extensions = { ["errorCode"] = ex.Code }
+        };
+
+        if (ex.Data != null)
+        {
+            problemDetails.Extensions["data"] = ex.Data;
+        }
+
+        return StatusCode(ex.StatusCode, problemDetails);
+    }
+
+    /// <summary>
+    /// Returns the attendance authentication method of the authenticated employee's own center so the
+    /// client can prepare the matching flow (GPS only, or GPS followed by a QR scan) before submitting.
+    /// </summary>
+    [HttpGet("authentication-method")]
+    [ProducesResponseType(typeof(MyAttendanceMethodResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetAuthenticationMethod(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var method = await _getMyAttendanceMethodUseCase.ExecuteAsync(cancellationToken);
+            return Ok(new MyAttendanceMethodResponse(method));
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return Unauthorized(new ProblemDetails
+            {
+                Status = StatusCodes.Status401Unauthorized,
+                Title = "دسترسی غیرمجاز",
+                Detail = ex.Message
+            });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Status = StatusCodes.Status404NotFound,
+                Title = "یافت نشد",
                 Detail = ex.Message
             });
         }

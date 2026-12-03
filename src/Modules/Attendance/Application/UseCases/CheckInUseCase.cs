@@ -1,7 +1,9 @@
+using AriaHR.Modules.Attendance.Application.Authentication;
 using AriaHR.Modules.Attendance.Application.DTOs;
 using AriaHR.Modules.Attendance.Application.Exceptions;
 using AriaHR.Modules.Attendance.Application.Repositories;
 using AriaHR.Modules.Attendance.Domain.Entities;
+using AriaHR.Shared.Enums;
 using AriaHR.Shared.Services;
 
 namespace AriaHR.Modules.Attendance.Application.UseCases;
@@ -11,24 +13,21 @@ public class CheckInUseCase : ICheckInUseCase
     private readonly IAttendanceRecordRepository _repository;
     private readonly ICurrentUserService _currentUserService;
     private readonly IEmployeeLookupService _employeeLookupService;
-    private readonly IWorkLocationLookupService _workLocationLookupService;
+    private readonly IAttendanceAuthenticationService _authenticationService;
     private readonly ILeaveLookupService? _leaveLookupService;
-    private readonly IOrganizationLookupService? _organizationLookupService;
 
     public CheckInUseCase(
         IAttendanceRecordRepository repository,
         ICurrentUserService currentUserService,
         IEmployeeLookupService employeeLookupService,
-        IWorkLocationLookupService workLocationLookupService,
-        ILeaveLookupService? leaveLookupService = null,
-        IOrganizationLookupService? organizationLookupService = null)
+        IAttendanceAuthenticationService authenticationService,
+        ILeaveLookupService? leaveLookupService = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _currentUserService = currentUserService ?? throw new ArgumentNullException(nameof(currentUserService));
         _employeeLookupService = employeeLookupService ?? throw new ArgumentNullException(nameof(employeeLookupService));
-        _workLocationLookupService = workLocationLookupService ?? throw new ArgumentNullException(nameof(workLocationLookupService));
+        _authenticationService = authenticationService ?? throw new ArgumentNullException(nameof(authenticationService));
         _leaveLookupService = leaveLookupService;
-        _organizationLookupService = organizationLookupService;
     }
 
     public async Task<AttendanceRecordDto> ExecuteAsync(CheckInRequest request, CancellationToken cancellationToken = default)
@@ -52,23 +51,6 @@ public class CheckInUseCase : ICheckInUseCase
 
         var (employeeId, organizationId) = employeeDetails.Value;
 
-        var attendanceMethod = _organizationLookupService == null
-            ? AriaHR.Shared.Enums.AttendanceMethod.Both
-            : await _organizationLookupService.GetAttendanceMethodAsync(organizationId, cancellationToken);
-
-        bool requestIsQr = !string.IsNullOrWhiteSpace(request.QRCodeToken)
-            || string.Equals(request.Method, "QRCode", StringComparison.OrdinalIgnoreCase);
-
-        if (requestIsQr && attendanceMethod == AriaHR.Shared.Enums.AttendanceMethod.GpsOnly)
-        {
-            throw new ArgumentException("ثبت حضور با QR Code در این مرکز مجاز نیست.");
-        }
-
-        if (!requestIsQr && attendanceMethod == AriaHR.Shared.Enums.AttendanceMethod.QrCodeOnly)
-        {
-            throw new ArgumentException("ثبت حضور در این مرکز فقط با QR Code مجاز است.");
-        }
-
         var nowUtc = DateTime.UtcNow;
 
         if (_leaveLookupService != null && await _leaveLookupService.IsEmployeeOnApprovedLeaveAsync(employeeId, nowUtc, cancellationToken))
@@ -82,61 +64,21 @@ public class CheckInUseCase : ICheckInUseCase
             throw new InvalidOperationException("کاربر دارای یک ورود فعال است و باید ابتدا خروج ثبت کند.");
         }
 
-        Guid? workLocationId = request.WorkLocationId;
-        Guid? qrCodeId = null;
-        bool isWithinGeofence = false;
-        string method = string.IsNullOrWhiteSpace(request.Method) ? "GPS" : request.Method.Trim();
-
-        if (!string.IsNullOrWhiteSpace(request.QRCodeToken) || string.Equals(method, "QRCode", StringComparison.OrdinalIgnoreCase))
-        {
-            method = "QRCode";
-            var qrResult = await _workLocationLookupService.ValidateQrCodeAsync(request.QRCodeToken ?? string.Empty, organizationId, null, cancellationToken);
-            if (!qrResult.IsValid)
-            {
-                throw new ArgumentException(qrResult.ErrorMessage ?? "کد QR نامعتبر است.");
-            }
-
-            qrCodeId = qrResult.QRCodeId;
-            workLocationId = qrResult.WorkLocationId;
-
-            // The legacy check-in endpoint keeps working, but it must not claim physical presence
-            // without a server-side geofence evaluation. The canonical flow is POST /api/attendance/scan.
-            if (request.Latitude.HasValue && request.Longitude.HasValue && workLocationId.HasValue)
-            {
-                var qrWorkLocation = await _workLocationLookupService.GetWorkLocationByIdAsync(workLocationId.Value, cancellationToken);
-                if (qrWorkLocation != null && qrWorkLocation.IsActive)
-                {
-                    double qrDistance = CalculateDistanceInMeters(
-                        request.Latitude.Value,
-                        request.Longitude.Value,
-                        (double)qrWorkLocation.Latitude,
-                        (double)qrWorkLocation.Longitude);
-
-                    isWithinGeofence = qrDistance <= (double)qrWorkLocation.AllowedRadiusInMeters;
-                }
-            }
-        }
-        else if (request.Latitude.HasValue && request.Longitude.HasValue)
-        {
-            var workLocation = workLocationId.HasValue
-                ? await _workLocationLookupService.GetWorkLocationByIdAsync(workLocationId.Value, cancellationToken)
-                : await _workLocationLookupService.GetWorkLocationForOrganizationAsync(organizationId, cancellationToken);
-
-            if (workLocation != null && workLocation.IsActive)
-            {
-                workLocationId = workLocation.Id;
-                double distance = CalculateDistanceInMeters(
-                    request.Latitude.Value,
-                    request.Longitude.Value,
-                    (double)workLocation.Latitude,
-                    (double)workLocation.Longitude);
-
-                if (distance <= (double)workLocation.AllowedRadiusInMeters)
-                {
-                    isWithinGeofence = true;
-                }
-            }
-        }
+        // The center's attendance method is read from the database by the authentication service and
+        // always overrides whatever method the client claims to use. A QR code is authenticated only
+        // when a token is actually supplied; the client's "Method" claim is ignored.
+        var authentication = await _authenticationService.AuthenticateAsync(
+            new AttendanceAuthenticationInput(
+                organizationId,
+                (decimal?)request.Latitude,
+                (decimal?)request.Longitude,
+                request.Accuracy,
+                request.LocationTimestampUtc,
+                request.WorkLocationId,
+                request.QRCodeToken,
+                nowUtc,
+                RequireLocationTimestamp: false),
+            cancellationToken);
 
         var record = new AttendanceRecord
         {
@@ -144,14 +86,16 @@ public class CheckInUseCase : ICheckInUseCase
             OrganizationId = organizationId,
             EmployeeId = employeeId,
             CheckInTime = nowUtc,
-            CheckInLatitude = request.Latitude,
-            CheckInLongitude = request.Longitude,
-            CheckInAccuracy = request.Accuracy,
-            WorkLocationId = workLocationId,
-            QRCodeId = qrCodeId,
-            Method = method,
+            CheckInLatitude = authentication.Gps.Latitude,
+            CheckInLongitude = authentication.Gps.Longitude,
+            CheckInAccuracy = authentication.Gps.AccuracyInMeters,
+            CheckInDistanceInMeters = authentication.DistanceInMeters,
+            CheckInLocationTimestampUtc = authentication.Gps.LocationTimestampUtc,
+            WorkLocationId = authentication.WorkLocation.Id,
+            QRCodeId = authentication.QrCodeId,
+            Method = authentication.Method == AttendanceMethod.GpsOnly ? "GPS" : "QRCode",
             Status = "Present",
-            IsWithinGeofence = isWithinGeofence,
+            IsWithinGeofence = true,
             DeviceInfo = request.DeviceInfo,
             IPAddress = request.IPAddress,
             Notes = request.Notes,
@@ -166,20 +110,6 @@ public class CheckInUseCase : ICheckInUseCase
 
         return MapToDto(record, fullName);
     }
-
-    private static double CalculateDistanceInMeters(double lat1, double lon1, double lat2, double lon2)
-    {
-        const double R = 6371000;
-        var dLat = ToRadians(lat2 - lat1);
-        var dLon = ToRadians(lon2 - lon1);
-        var a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2) +
-                Math.Cos(ToRadians(lat1)) * Math.Cos(ToRadians(lat2)) *
-                Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
-        var c = 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
-        return R * c;
-    }
-
-    private static double ToRadians(double deg) => deg * (Math.PI / 180.0);
 
     internal static AttendanceRecordDto MapToDto(AttendanceRecord r, string? employeeFullName = null)
     {
