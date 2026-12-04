@@ -32,7 +32,7 @@ public class OrganizationLookupService : IOrganizationLookupService
     {
         if (organizationId == Guid.Empty)
         {
-            return AttendanceMethod.Both;
+            return AttendanceMethod.GpsAndQr;
         }
 
         var method = await _organizationDbContext.Organizations
@@ -41,6 +41,6 @@ public class OrganizationLookupService : IOrganizationLookupService
             .Select(o => (AttendanceMethod?)o.AttendanceMethod)
             .FirstOrDefaultAsync(cancellationToken);
 
-        return method ?? AttendanceMethod.Both;
+        return method ?? AttendanceMethod.GpsAndQr;
     }
 }

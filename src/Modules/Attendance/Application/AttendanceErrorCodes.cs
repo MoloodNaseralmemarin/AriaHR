@@ -5,6 +5,8 @@ public static class AttendanceErrorCodes
     public const string AttendanceRegistered = "ATTENDANCE_REGISTERED";
     public const string InvalidRequest = "INVALID_REQUEST";
     public const string QrCodeInvalid = "QR_CODE_INVALID";
+    public const string QrCodeRequired = "QR_CODE_REQUIRED";
+    public const string QrCodeNotAllowed = "QR_CODE_NOT_ALLOWED";
     public const string QrCodeExpired = "QR_CODE_EXPIRED";
     public const string QrCodeDisabled = "QR_CODE_DISABLED";
     public const string WorkLocationNotFound = "WORK_LOCATION_NOT_FOUND";
@@ -21,4 +23,5 @@ public static class AttendanceErrorCodes
     public const string DuplicateAttendance = "DUPLICATE_ATTENDANCE";
     public const string InvalidAttendanceAction = "INVALID_ATTENDANCE_ACTION";
     public const string IdempotencyKeyReused = "IDEMPOTENCY_KEY_REUSED";
+    public const string AttendanceMethodInvalid = "ATTENDANCE_METHOD_INVALID";
 }

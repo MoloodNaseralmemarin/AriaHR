@@ -1,6 +1,8 @@
 using AriaHR.Modules.Organization.Application.DTOs;
+using AriaHR.Modules.Organization.Application.Helpers;
 using AriaHR.Modules.Organization.Application.Repositories;
 using AriaHR.Modules.Organization.Application.Services;
+using AriaHR.Shared.Enums;
 
 namespace AriaHR.Modules.Organization.Application.UseCases.UpdateOrganizationStatus;
 
@@ -8,13 +10,16 @@ public class UpdateOrganizationStatusUseCase : IUpdateOrganizationStatusUseCase
 {
     private readonly IOrganizationRepository _organizationRepository;
     private readonly IOrganizationLoginLookupService _loginLookupService;
+    private readonly IWorkLocationRepository _workLocationRepository;
 
     public UpdateOrganizationStatusUseCase(
         IOrganizationRepository organizationRepository,
-        IOrganizationLoginLookupService loginLookupService)
+        IOrganizationLoginLookupService loginLookupService,
+        IWorkLocationRepository workLocationRepository)
     {
         _organizationRepository = organizationRepository ?? throw new ArgumentNullException(nameof(organizationRepository));
         _loginLookupService = loginLookupService ?? throw new ArgumentNullException(nameof(loginLookupService));
+        _workLocationRepository = workLocationRepository ?? throw new ArgumentNullException(nameof(workLocationRepository));
     }
 
     public async Task<OrganizationDto> ExecuteAsync(
@@ -59,6 +64,15 @@ public class UpdateOrganizationStatusUseCase : IUpdateOrganizationStatusUseCase
             throw new KeyNotFoundException("مرکز مورد نظر یافت نشد.");
         }
 
+        // A center configured for GPS + QR cannot be activated while no active work location can produce a
+        // valid QR code, otherwise employees would be locked out of attendance registration.
+        if (request.IsActive &&
+            !organization.IsActive &&
+            organization.AttendanceMethod == AttendanceMethod.GpsAndQr)
+        {
+            await EnsureQrConfigurationAsync(organization.Id, cancellationToken);
+        }
+
         organization.IsActive = request.IsActive;
         organization.DeactivationReason = request.IsActive ? null : reason;
         organization.UpdatedAtUtc = DateTime.UtcNow;
@@ -81,6 +95,7 @@ public class UpdateOrganizationStatusUseCase : IUpdateOrganizationStatusUseCase
             Name = organization.Name,
             Code = organization.Code,
             OrganizationType = organization.OrganizationType,
+            AttendanceMethod = organization.AttendanceMethod,
             NationalIdentifier = organization.NationalIdentifier,
             Phone = organization.Phone,
             Address = organization.Address,
@@ -95,5 +110,11 @@ public class UpdateOrganizationStatusUseCase : IUpdateOrganizationStatusUseCase
             CreatedByUserId = organization.CreatedByUserId,
             UpdatedAtUtc = organization.UpdatedAtUtc
         };
+    }
+
+    private async Task EnsureQrConfigurationAsync(Guid organizationId, CancellationToken cancellationToken)
+    {
+        var workLocations = await _workLocationRepository.GetByOrganizationIdAsync(organizationId, cancellationToken);
+        CenterAttendanceMethodRules.EnsureQrConfigurationIsReady(workLocations);
     }
 }

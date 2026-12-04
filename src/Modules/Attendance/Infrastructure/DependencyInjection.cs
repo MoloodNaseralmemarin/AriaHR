@@ -1,3 +1,4 @@
+using AriaHR.Modules.Attendance.Application.Authentication;
 using AriaHR.Modules.Attendance.Application.Options;
 using AriaHR.Modules.Attendance.Application.Repositories;
 using AriaHR.Modules.Attendance.Application.UseCases;
@@ -36,6 +37,7 @@ public static class DependencyInjection
         services.Configure<AttendancePolicyOptions>(configuration.GetSection(AttendancePolicyOptions.SectionName));
 
         services.AddScoped<IAttendanceRecordRepository, AttendanceRecordRepository>();
+        services.AddScoped<IAttendanceAuthenticationService, AttendanceAuthenticationService>();
         services.AddScoped<ICheckInUseCase, CheckInUseCase>();
         services.AddScoped<ICheckOutUseCase, CheckOutUseCase>();
         services.AddScoped<IGetMyAttendanceStatusUseCase, GetMyAttendanceStatusUseCase>();
@@ -43,6 +45,7 @@ public static class DependencyInjection
         services.AddScoped<IGetOrganizationAttendanceUseCase, GetOrganizationAttendanceUseCase>();
         services.AddScoped<IUpdateAttendanceStatusUseCase, UpdateAttendanceStatusUseCase>();
         services.AddScoped<IScanAttendanceUseCase, ScanAttendanceUseCase>();
+        services.AddScoped<IGetMyAttendanceAuthenticationConfigUseCase, GetMyAttendanceAuthenticationConfigUseCase>();
 
         return services;
     }

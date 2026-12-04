@@ -42,6 +42,24 @@ public class WorkLocationLookupService : IWorkLocationLookupService
         return wl == null ? null : Map(wl);
     }
 
+    public async Task<IReadOnlyList<WorkLocationDetailsDto>> GetActiveWorkLocationsForOrganizationAsync(
+        Guid organizationId,
+        CancellationToken cancellationToken = default)
+    {
+        if (organizationId == Guid.Empty)
+        {
+            return Array.Empty<WorkLocationDetailsDto>();
+        }
+
+        var locations = await _dbContext.WorkLocations
+            .AsNoTracking()
+            .Where(w => !w.IsDeleted && w.IsActive && w.OrganizationId == organizationId)
+            .OrderBy(w => w.CreatedAtUtc)
+            .ToListAsync(cancellationToken);
+
+        return locations.Select(Map).ToList();
+    }
+
     public async Task<QrCodeValidationResultDto> ValidateQrCodeAsync(
         string qrCodeToken,
         Guid? expectedOrganizationId = null,

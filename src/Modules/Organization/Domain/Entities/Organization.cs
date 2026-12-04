@@ -32,8 +32,9 @@ public class Organization : BaseEntity
 
     /// <summary>
     /// Center-level attendance method selected by the Center Manager.
+    /// Defaults to GPS + QR so centers created before the setting existed keep their current behaviour.
     /// </summary>
-    public AttendanceMethod AttendanceMethod { get; set; } = AttendanceMethod.Both;
+    public AttendanceMethod AttendanceMethod { get; set; } = AttendanceMethod.GpsAndQr;
     public OrganizationType Type { get => OrganizationType; set => OrganizationType = value; }
 
     public ICollection<Branch> Branches { get; set; } = new List<Branch>();

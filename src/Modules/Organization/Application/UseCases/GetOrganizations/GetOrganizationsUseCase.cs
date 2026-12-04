@@ -45,6 +45,7 @@ public class GetOrganizationsUseCase : IGetOrganizationsUseCase
                 Name = org.Name,
                 Code = org.Code,
                 OrganizationType = org.OrganizationType,
+                AttendanceMethod = org.AttendanceMethod,
                 ManagerFullName = GetManagerFullName(org.ManagerFirstName, org.ManagerLastName),
                 ManagerMobile = NormalizePhoneNumber(org.ManagerMobile),
                 ManagerUserId = loginState?.UserId,

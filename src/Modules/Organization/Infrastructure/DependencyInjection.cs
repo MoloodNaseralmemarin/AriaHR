@@ -1,6 +1,7 @@
 using AriaHR.Modules.Organization.Application.Options;
 using AriaHR.Modules.Organization.Application.Repositories;
 using AriaHR.Modules.Organization.Application.Services;
+using AriaHR.Modules.Organization.Application.UseCases.CenterAttendanceMethod;
 using AriaHR.Modules.Organization.Application.UseCases.CreateEmployee;
 using AriaHR.Modules.Organization.Application.UseCases.CreateOrganization;
 using AriaHR.Modules.Organization.Application.UseCases.CreateWorkLocation;
@@ -93,6 +94,7 @@ public static class DependencyInjection
         services.AddScoped<IUpdateCenterUseCase, UpdateCenterUseCase>();
         services.AddScoped<IUpdateCenterStatusUseCase, UpdateCenterStatusUseCase>();
         services.AddScoped<ICenterManagerDashboardUseCase, GetCenterManagerDashboardUseCase>();
+        services.AddScoped<ICenterAttendanceMethodUseCase, CenterAttendanceMethodUseCase>();
 
         return services;
     }

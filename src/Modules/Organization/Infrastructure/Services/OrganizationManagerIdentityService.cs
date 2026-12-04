@@ -87,6 +87,12 @@ public class OrganizationManagerIdentityService : IOrganizationManagerIdentitySe
             throw new ArgumentException("نوع سازمان نامعتبر است.", nameof(request.Type));
         }
 
+        if (request.AttendanceMethod != AriaHR.Shared.Enums.AttendanceMethod.GpsOnly &&
+            request.AttendanceMethod != AriaHR.Shared.Enums.AttendanceMethod.GpsAndQr)
+        {
+            throw new ArgumentException("روش احراز هویت حضور نامعتبر است.", nameof(request.AttendanceMethod));
+        }
+
         if (string.IsNullOrWhiteSpace(request.ManagerFirstName))
         {
             throw new ArgumentException("نام مدیر الزامی است.", nameof(request.ManagerFirstName));
@@ -180,6 +186,7 @@ public class OrganizationManagerIdentityService : IOrganizationManagerIdentitySe
                 ManagerFirstName = request.ManagerFirstName.Trim(),
                 ManagerLastName = request.ManagerLastName.Trim(),
                 ManagerMobile = normalizedMobile,
+                AttendanceMethod = request.AttendanceMethod,
                 IsActive = request.IsActive,
                 CreatedAtUtc = DateTime.UtcNow,
                 CreatedByUserId = createdByUserId
@@ -278,6 +285,7 @@ public class OrganizationManagerIdentityService : IOrganizationManagerIdentitySe
                 ManagerFirstName = organization.ManagerFirstName,
                 ManagerLastName = organization.ManagerLastName,
                 ManagerMobile = organization.ManagerMobile,
+                AttendanceMethod = organization.AttendanceMethod,
                 IsActive = organization.IsActive,
                 CreatedAtUtc = organization.CreatedAtUtc,
                 CreatedByUserId = organization.CreatedByUserId

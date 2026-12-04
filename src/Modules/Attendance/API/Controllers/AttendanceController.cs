@@ -20,6 +20,7 @@ public class AttendanceController : ControllerBase
     private readonly IGetOrganizationAttendanceUseCase _getOrganizationAttendanceUseCase;
     private readonly IUpdateAttendanceStatusUseCase _updateAttendanceStatusUseCase;
     private readonly IScanAttendanceUseCase _scanAttendanceUseCase;
+    private readonly IGetMyAttendanceAuthenticationConfigUseCase? _getMyAttendanceAuthenticationConfigUseCase;
 
     public AttendanceController(
         ICheckInUseCase checkInUseCase,
@@ -28,7 +29,8 @@ public class AttendanceController : ControllerBase
         IGetMyAttendanceHistoryUseCase getMyAttendanceHistoryUseCase,
         IGetOrganizationAttendanceUseCase getOrganizationAttendanceUseCase,
         IUpdateAttendanceStatusUseCase updateAttendanceStatusUseCase,
-        IScanAttendanceUseCase scanAttendanceUseCase)
+        IScanAttendanceUseCase scanAttendanceUseCase,
+        IGetMyAttendanceAuthenticationConfigUseCase? getMyAttendanceAuthenticationConfigUseCase = null)
     {
         _checkInUseCase = checkInUseCase ?? throw new ArgumentNullException(nameof(checkInUseCase));
         _checkOutUseCase = checkOutUseCase ?? throw new ArgumentNullException(nameof(checkOutUseCase));
@@ -37,6 +39,47 @@ public class AttendanceController : ControllerBase
         _getOrganizationAttendanceUseCase = getOrganizationAttendanceUseCase ?? throw new ArgumentNullException(nameof(getOrganizationAttendanceUseCase));
         _updateAttendanceStatusUseCase = updateAttendanceStatusUseCase ?? throw new ArgumentNullException(nameof(updateAttendanceStatusUseCase));
         _scanAttendanceUseCase = scanAttendanceUseCase ?? throw new ArgumentNullException(nameof(scanAttendanceUseCase));
+        _getMyAttendanceAuthenticationConfigUseCase = getMyAttendanceAuthenticationConfigUseCase;
+    }
+
+    [HttpGet("authentication-config")]
+    [ProducesResponseType(typeof(AttendanceAuthenticationConfigDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    /// <summary>
+    /// Attendance authentication method configured for the signed-in employee's own center.
+    /// The employee page uses it to render GPS only, or GPS followed by a QR scan.
+    /// </summary>
+    public async Task<IActionResult> GetAuthenticationConfig(CancellationToken cancellationToken)
+    {
+        if (_getMyAttendanceAuthenticationConfigUseCase == null)
+        {
+            return StatusCode(StatusCodes.Status500InternalServerError, "Service not configured.");
+        }
+
+        try
+        {
+            var result = await _getMyAttendanceAuthenticationConfigUseCase.ExecuteAsync(cancellationToken);
+            return Ok(result);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return Unauthorized(new ProblemDetails
+            {
+                Status = StatusCodes.Status401Unauthorized,
+                Title = "دسترسی غیرمجاز",
+                Detail = ex.Message
+            });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ProblemDetails
+            {
+                Status = StatusCodes.Status403Forbidden,
+                Title = "پیکربندی حضور",
+                Detail = ex.Message
+            });
+        }
     }
 
     [HttpPost("scan")]
@@ -117,6 +160,16 @@ public class AttendanceController : ControllerBase
                 Detail = ex.Message
             });
         }
+        catch (AttendanceScanException ex)
+        {
+            return StatusCode(ex.StatusCode, new ProblemDetails
+            {
+                Status = ex.StatusCode,
+                Title = "احراز هویت حضور ناموفق",
+                Detail = ex.Message,
+                Extensions = { ["errorCode"] = ex.Code }
+            });
+        }
         catch (LeaveRestrictionException ex)
         {
             return BadRequest(new ProblemDetails
@@ -180,6 +233,16 @@ public class AttendanceController : ControllerBase
                 Status = StatusCodes.Status400BadRequest,
                 Title = "ورودی نامعتبر",
                 Detail = ex.Message
+            });
+        }
+        catch (AttendanceScanException ex)
+        {
+            return StatusCode(ex.StatusCode, new ProblemDetails
+            {
+                Status = ex.StatusCode,
+                Title = "احراز هویت حضور ناموفق",
+                Detail = ex.Message,
+                Extensions = { ["errorCode"] = ex.Code }
             });
         }
         catch (LeaveRestrictionException ex)
