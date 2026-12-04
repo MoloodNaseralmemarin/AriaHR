@@ -1,4 +1,5 @@
 using AriaHR.Modules.Organization.Domain.Enums;
+using AriaHR.Shared.Enums;
 
 namespace AriaHR.Modules.Organization.Application.DTOs;
 
@@ -8,6 +9,10 @@ public class OrganizationListItemDto
     public string Name { get; set; } = string.Empty;
     public string Code { get; set; } = string.Empty;
     public OrganizationType OrganizationType { get; set; }
+
+    /// <summary>Center-level attendance authentication method.</summary>
+    public AttendanceMethod AttendanceMethod { get; set; } = AttendanceMethod.GpsAndQr;
+
     public string? ManagerFullName { get; set; }
     public string? ManagerMobile { get; set; }
     public Guid? ManagerUserId { get; set; }

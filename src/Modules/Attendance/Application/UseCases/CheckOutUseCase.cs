@@ -1,3 +1,4 @@
+using AriaHR.Modules.Attendance.Application.Authentication;
 using AriaHR.Modules.Attendance.Application.DTOs;
 using AriaHR.Modules.Attendance.Application.Exceptions;
 using AriaHR.Modules.Attendance.Application.Repositories;
@@ -5,22 +6,29 @@ using AriaHR.Shared.Services;
 
 namespace AriaHR.Modules.Attendance.Application.UseCases;
 
+/// <summary>
+/// Check-out. Authentication is delegated to <see cref="IAttendanceAuthenticationService"/>, so check-out can
+/// never be used to bypass the GPS or QR rules that apply to check-in for the employee's center.
+/// </summary>
 public class CheckOutUseCase : ICheckOutUseCase
 {
     private readonly IAttendanceRecordRepository _repository;
     private readonly ICurrentUserService _currentUserService;
     private readonly IEmployeeLookupService _employeeLookupService;
+    private readonly IAttendanceAuthenticationService _authenticationService;
     private readonly ILeaveLookupService? _leaveLookupService;
 
     public CheckOutUseCase(
         IAttendanceRecordRepository repository,
         ICurrentUserService currentUserService,
         IEmployeeLookupService employeeLookupService,
+        IAttendanceAuthenticationService authenticationService,
         ILeaveLookupService? leaveLookupService = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _currentUserService = currentUserService ?? throw new ArgumentNullException(nameof(currentUserService));
         _employeeLookupService = employeeLookupService ?? throw new ArgumentNullException(nameof(employeeLookupService));
+        _authenticationService = authenticationService ?? throw new ArgumentNullException(nameof(authenticationService));
         _leaveLookupService = leaveLookupService;
     }
 
@@ -43,7 +51,7 @@ public class CheckOutUseCase : ICheckOutUseCase
             throw new InvalidOperationException("اطلاعات کارمندی برای کاربر جاری یافت نشد.");
         }
 
-        var (employeeId, _) = employeeDetails.Value;
+        var (employeeId, organizationId) = employeeDetails.Value;
 
         var nowUtc = DateTime.UtcNow;
 
@@ -58,10 +66,27 @@ public class CheckOutUseCase : ICheckOutUseCase
             throw new InvalidOperationException("تردد ورودی فعال برای خروج یافت نشد.");
         }
 
+        // Identical authentication requirements as check-in.
+        var authentication = await _authenticationService.AuthenticateAsync(
+            organizationId,
+            new AttendanceGpsInput(request.Latitude, request.Longitude, request.Accuracy, request.LocationTimestampUtc),
+            request.QRCodeToken,
+            nowUtc,
+            requireClientTimestamp: false,
+            cancellationToken);
+
         activeRecord.CheckOutTime = nowUtc;
-        if (request.Latitude.HasValue) activeRecord.CheckOutLatitude = request.Latitude;
-        if (request.Longitude.HasValue) activeRecord.CheckOutLongitude = request.Longitude;
-        if (request.Accuracy.HasValue) activeRecord.CheckOutAccuracy = request.Accuracy;
+        activeRecord.CheckOutLatitude = request.Latitude;
+        activeRecord.CheckOutLongitude = request.Longitude;
+        activeRecord.CheckOutAccuracy = authentication.GpsAccuracyInMeters;
+        activeRecord.CheckOutDistanceInMeters = authentication.DistanceInMeters;
+        activeRecord.CheckOutLocationTimestampUtc = authentication.LocationTimestampUtc;
+        activeRecord.WorkLocationId ??= authentication.WorkLocationId;
+
+        if (authentication.QrCodeId.HasValue)
+        {
+            activeRecord.QRCodeId ??= authentication.QrCodeId;
+        }
 
         if (!string.IsNullOrWhiteSpace(request.DeviceInfo))
         {

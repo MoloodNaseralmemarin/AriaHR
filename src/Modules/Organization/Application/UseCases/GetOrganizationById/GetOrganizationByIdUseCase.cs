@@ -40,6 +40,7 @@ public class GetOrganizationByIdUseCase : IGetOrganizationByIdUseCase
             Name = organization.Name,
             Code = organization.Code,
             OrganizationType = organization.OrganizationType,
+            AttendanceMethod = organization.AttendanceMethod,
             NationalIdentifier = organization.NationalIdentifier,
             Phone = organization.Phone,
             Address = organization.Address,

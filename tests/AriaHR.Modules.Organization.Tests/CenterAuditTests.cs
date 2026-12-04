@@ -4,6 +4,7 @@ using AriaHR.Modules.Organization.Application.Services;
 using AriaHR.Modules.Organization.Application.UseCases.UpdateOrganization;
 using AriaHR.Modules.Organization.Application.UseCases.UpdateOrganizationStatus;
 using AriaHR.Modules.Organization.Domain.Enums;
+using AriaHR.Shared.Enums;
 using AriaHR.Modules.Organization.Infrastructure.Persistence;
 using AriaHR.Modules.Organization.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
@@ -58,10 +59,26 @@ public class CenterAuditTests
             ManagerMobile = "09121234567"
         };
         db.Organizations.Add(organization);
+
+        // GPS + QR centers need a QR-ready work location before they can be activated.
+        db.WorkLocations.Add(new Domain.Entities.WorkLocation
+        {
+            Id = Guid.NewGuid(),
+            OrganizationId = organization.Id,
+            Name = "Main Site",
+            Latitude = 35.6892m,
+            Longitude = 51.3890m,
+            AllowedRadiusInMeters = 100m,
+            IsActive = true,
+            QrCodeMode = QrCodeMode.Static,
+            QrCodeIdentifier = "qr-identifier",
+            QrCodeEnabled = true
+        });
+
         await db.SaveChangesAsync();
 
         var repository = new OrganizationRepository(db);
-        var useCase = new UpdateOrganizationStatusUseCase(repository, new EmptyLoginLookup());
+        var useCase = new UpdateOrganizationStatusUseCase(repository, new EmptyLoginLookup(), new WorkLocationRepository(db));
         var userId = Guid.NewGuid();
 
         await Assert.ThrowsAsync<ArgumentException>(() =>

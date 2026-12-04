@@ -6,6 +6,15 @@ public class AttendanceScanData
     public Guid? WorkLocationId { get; set; }
     public string? WorkLocationName { get; set; }
     public string? AttendanceAction { get; set; }
+
+    /// <summary>
+    /// Attendance method resolved by the server from the employee's center: GpsOnly or GpsAndQr.
+    /// </summary>
+    public string? AttendanceMethod { get; set; }
+
+    /// <summary>True when a QR code was part of the successful authentication.</summary>
+    public bool? QrCodeVerified { get; set; }
+
     public decimal? DistanceInMeters { get; set; }
     public decimal? AllowedRadiusInMeters { get; set; }
     public double? GpsAccuracyInMeters { get; set; }

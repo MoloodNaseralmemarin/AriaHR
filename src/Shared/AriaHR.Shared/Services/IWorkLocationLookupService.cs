@@ -28,6 +28,14 @@ public interface IWorkLocationLookupService
 
     Task<WorkLocationDetailsDto?> GetWorkLocationForOrganizationAsync(Guid organizationId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Every active work location owned by the center. GPS-only attendance accepts a fix that falls inside
+    /// the allowed radius of any of them, so a center with several sites keeps working.
+    /// </summary>
+    Task<IReadOnlyList<WorkLocationDetailsDto>> GetActiveWorkLocationsForOrganizationAsync(
+        Guid organizationId,
+        CancellationToken cancellationToken = default);
+
     Task<QrCodeValidationResultDto> ValidateQrCodeAsync(
         string qrCodeToken,
         Guid? expectedOrganizationId = null,
