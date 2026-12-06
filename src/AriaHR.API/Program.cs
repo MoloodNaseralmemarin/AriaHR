@@ -1,4 +1,4 @@
-
+using System.Diagnostics;
 using System.Text;
 
 using AriaHR.Shared.Converters;
@@ -12,6 +12,7 @@ using AriaHR.Modules.Scheduling.Infrastructure;
 
 using AriaHR.Modules.Identity.API;
 using AriaHR.Modules.Identity.Infrastructure;
+using AriaHR.Modules.Identity.Infrastructure.Persistence;
 
 using AriaHR.Modules.Organization.API;
 using AriaHR.Modules.Organization.Infrastructure;
@@ -23,9 +24,16 @@ using AriaHR.Modules.Requests.API;
 using AriaHR.Modules.Requests.Infrastructure;
 
 using AriaHR.API.DataRepair;
+using AriaHR.API.Diagnostics;
+using AriaHR.API.Health;
 
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 
@@ -288,6 +296,21 @@ builder.Services.AddOpenApi(options =>
 #endregion
 
 // ============================================================
+// 07.1. HEALTH CHECKS
+// ============================================================
+
+#region 07.1. HEALTH CHECKS
+
+// Exposes whether the SQL Server database behind the API is reachable, so a
+// broken production connection string is visible without reading server logs.
+builder.Services.AddHealthChecks()
+    .AddCheck<DatabaseHealthCheck>(
+        "database",
+        tags: ["db", "ready"]);
+
+#endregion
+
+// ============================================================
 // 08. MODULE INFRASTRUCTURE REGISTRATION
 // ============================================================
 
@@ -359,6 +382,119 @@ if (enableApiDocumentation)
 #endregion
 
 // ============================================================
+// 10.1. STARTUP DIAGNOSTICS
+// ============================================================
+
+#region 10.1. STARTUP DIAGNOSTICS (NEVER BLOCKS STARTUP)
+
+var startupLogger = app.Services.GetRequiredService<ILogger<Program>>();
+
+var databaseTarget = DatabaseTargetDescription.Describe(connectionString);
+
+startupLogger.LogInformation(
+    "AriaHR starting. Environment={Environment}, DatabaseTarget={DatabaseTarget}, ApiDocumentation={ApiDocumentation}.",
+    app.Environment.EnvironmentName,
+    databaseTarget,
+    enableApiDocumentation);
+
+// Tokens signed with the committed development key are forgeable, so a
+// production deployment must not keep using it silently.
+if (jwtKey.StartsWith("YOUR_DEV_SECRET_KEY", StringComparison.Ordinal))
+{
+    startupLogger.LogWarning(
+        "Jwt:SecretKey is still the development placeholder. Set Jwt__SecretKey (at least 32 bytes) in the hosting Application Settings; otherwise issued tokens can be forged.");
+}
+
+// A missing or stale production connection string used to surface only as an
+// opaque HTTP 500 on the first database call. Probe it once at startup, log the
+// real reason for the hosting log file, and keep the application running.
+if (builder.Configuration.GetValue("Diagnostics:VerifyDatabaseOnStartup", true))
+{
+    try
+    {
+        using var probeTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var probeScope = app.Services.CreateScope();
+
+        var identityDb = probeScope.ServiceProvider
+            .GetRequiredService<IdentityDbContext>();
+
+        var canConnect = await identityDb.Database
+            .CanConnectAsync(probeTimeout.Token);
+
+        if (canConnect)
+        {
+            startupLogger.LogInformation(
+                "Database connectivity check succeeded for {DatabaseTarget}.",
+                databaseTarget);
+        }
+        else
+        {
+            startupLogger.LogError(
+                "Database connectivity check FAILED for {DatabaseTarget}. The server was reached but the database could not be opened. Check the database name and the SQL login permissions.",
+                databaseTarget);
+        }
+    }
+    catch (Exception databaseProbeException)
+    {
+        startupLogger.LogError(
+            databaseProbeException,
+            "Database connectivity check FAILED for {DatabaseTarget}. Verify ConnectionStrings__DefaultConnection in the hosting Application Settings, SQL Server firewall access and the SQL login.",
+            databaseTarget);
+    }
+}
+
+#endregion
+
+// ============================================================
+// 10.2. EXCEPTION HANDLING
+// ============================================================
+
+#region 10.2. EXCEPTION HANDLING
+
+// Must run first so every unhandled exception - including SQL Server failures -
+// is logged and answered with a traceable ProblemDetails instead of an empty 500.
+app.UseExceptionHandler(errorApp =>
+{
+    errorApp.Run(async context =>
+    {
+        var feature = context.Features.Get<IExceptionHandlerFeature>();
+        var exception = feature?.Error;
+        var traceId = Activity.Current?.Id ?? context.TraceIdentifier;
+        var logger = context.RequestServices
+            .GetRequiredService<ILogger<Program>>();
+
+        logger.LogError(
+            exception,
+            "Unhandled exception. Method={Method}, Path={Path}, TraceId={TraceId}.",
+            context.Request.Method,
+            context.Request.Path,
+            traceId);
+
+        if (context.Response.HasStarted)
+        {
+            logger.LogWarning(
+                "Response had already started; the error response could not be written. TraceId={TraceId}.",
+                traceId);
+            return;
+        }
+
+        context.Response.Clear();
+        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        context.Response.ContentType = "application/problem+json; charset=utf-8";
+
+        await context.Response.WriteAsJsonAsync(new ProblemDetails
+        {
+            Status = StatusCodes.Status500InternalServerError,
+            Title = "خطای داخلی سرور",
+            Detail = "خطای غیرمنتظره‌ای رخ داد. لطفاً کمی بعد دوباره تلاش کنید.",
+            Extensions = { ["traceId"] = traceId }
+        });
+    });
+});
+
+#endregion
+
+// ============================================================
 // 11. HTTPS AND STATIC FILES MIDDLEWARE
 // ============================================================
 
@@ -423,6 +559,37 @@ if (builder.Configuration.GetValue<bool>(
 #endregion
 
 // ============================================================
+// 14.1. HEALTH ENDPOINTS
+// ============================================================
+
+#region 14.1. HEALTH ENDPOINTS
+
+var healthOptions = new HealthCheckOptions
+{
+    ResponseWriter = WriteHealthReportAsync
+};
+
+app.MapHealthChecks("/health", healthOptions)
+    .AllowAnonymous();
+
+app.MapHealthChecks("/api/health", healthOptions)
+    .AllowAnonymous();
+
+#endregion
+
+// ============================================================
+// 14.2. API NOT FOUND
+// ============================================================
+
+#region 14.2. API NOT FOUND
+
+// Unknown API routes must answer JSON, not the Angular shell: serving
+// index.html with 200 for /api/* makes a wrong URL look like a success.
+app.MapFallback("/api/{**slug}", ApiNotFound);
+
+#endregion
+
+// ============================================================
 // 15. ANGULAR SPA FALLBACK
 // ============================================================
 
@@ -441,3 +608,43 @@ app.MapFallbackToFile("index.html");
 app.Run();
 
 #endregion
+
+// ============================================================
+// HELPER ENDPOINTS
+// ============================================================
+
+static IResult ApiNotFound(HttpContext context)
+{
+    return Results.Problem(
+        title: "API endpoint not found",
+        detail: $"No API endpoint matches {context.Request.Method} {context.Request.Path}.",
+        statusCode: StatusCodes.Status404NotFound,
+        extensions: new Dictionary<string, object?>
+        {
+            ["traceId"] = Activity.Current?.Id ?? context.TraceIdentifier
+        });
+}
+
+static async Task WriteHealthReportAsync(
+    HttpContext context,
+    HealthReport report)
+{
+    context.Response.ContentType = "application/json; charset=utf-8";
+
+    var payload = new
+    {
+        status = report.Status.ToString(),
+        checkedAtUtc = DateTime.UtcNow,
+        environment = context.RequestServices
+            .GetRequiredService<IHostEnvironment>().EnvironmentName,
+        checks = report.Entries.Select(entry => new
+        {
+            name = entry.Key,
+            status = entry.Value.Status.ToString(),
+            description = entry.Value.Description,
+            durationMs = (int)entry.Value.Duration.TotalMilliseconds
+        })
+    };
+
+    await context.Response.WriteAsJsonAsync(payload);
+}
