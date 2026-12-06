@@ -798,4 +798,18 @@ public class ScanAttendanceTests
         var ex = await Assert.ThrowsAsync<AttendanceScanException>(() => harness.UseCase.ExecuteAsync(noQrRequest));
         Assert.Equal(AttendanceErrorCodes.QrCodeRequired, ex.Code);
     }
+
+    [Fact]
+    public async Task Scan_ReusedIdempotencyKeyForDifferentAction_IsRejected()
+    {
+        using var harness = CreateHarness();
+
+        await harness.UseCase.ExecuteAsync(BuildRequest(idempotencyKey: "idem-2", action: "CheckIn"));
+
+        var ex = await Assert.ThrowsAsync<AttendanceScanException>(() =>
+            harness.UseCase.ExecuteAsync(BuildRequest(idempotencyKey: "idem-2", action: "CheckOut")));
+
+        Assert.Equal(AttendanceErrorCodes.IdempotencyKeyReused, ex.Code);
+        Assert.Single(await harness.Db.AttendanceRecords.ToListAsync());
+    }
 }

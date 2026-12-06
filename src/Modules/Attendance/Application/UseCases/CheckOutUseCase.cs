@@ -1,3 +1,4 @@
+using AriaHR.Modules.Attendance.Application;
 using AriaHR.Modules.Attendance.Application.Authentication;
 using AriaHR.Modules.Attendance.Application.DTOs;
 using AriaHR.Modules.Attendance.Application.Exceptions;
@@ -48,7 +49,10 @@ public class CheckOutUseCase : ICheckOutUseCase
         var employeeDetails = await _employeeLookupService.GetEmployeeDetailsByUserIdAsync(userId, cancellationToken);
         if (!employeeDetails.HasValue)
         {
-            throw new InvalidOperationException("اطلاعات کارمندی برای کاربر جاری یافت نشد.");
+            throw new AttendanceScanException(
+                AttendanceErrorCodes.EmployeeNotFound,
+                "اطلاعات کارمندی برای کاربر جاری یافت نشد.",
+                403);
         }
 
         var (employeeId, organizationId) = employeeDetails.Value;

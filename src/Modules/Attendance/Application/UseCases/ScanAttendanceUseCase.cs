@@ -101,7 +101,20 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
             if (replayed != null)
             {
                 bool isCheckOutReplay = string.Equals(replayed.CheckOutIdempotencyKey, idempotencyKey, StringComparison.Ordinal);
-                return await BuildReplayResponseAsync(replayed, isCheckOutReplay ? CheckOutAction : CheckInAction, cancellationToken);
+                string originalAction = isCheckOutReplay ? CheckOutAction : CheckInAction;
+
+                // A previously used idempotency key may only replay the exact same request. Reusing it
+                // for a different attendance action is a client error, not a replay.
+                if (!string.IsNullOrWhiteSpace(request.AttendanceAction) &&
+                    !string.Equals(request.AttendanceAction.Trim(), originalAction, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new AttendanceScanException(
+                        AttendanceErrorCodes.IdempotencyKeyReused,
+                        "شناسه یکتای درخواست قبلاً برای عملیات دیگری استفاده شده است.",
+                        409);
+                }
+
+                return await BuildReplayResponseAsync(replayed, originalAction, cancellationToken);
             }
         }
 
