@@ -1,54 +1,85 @@
 
 using System.Text;
+
 using AriaHR.Shared.Converters;
+using AriaHR.Shared.Services;
+
 using AriaHR.Modules.Attendance.API;
 using AriaHR.Modules.Attendance.Infrastructure;
+
 using AriaHR.Modules.Scheduling.API;
 using AriaHR.Modules.Scheduling.Infrastructure;
+
 using AriaHR.Modules.Identity.API;
 using AriaHR.Modules.Identity.Infrastructure;
+
 using AriaHR.Modules.Organization.API;
 using AriaHR.Modules.Organization.Infrastructure;
+
 using AriaHR.Modules.Notification.API;
 using AriaHR.Modules.Notification.Infrastructure;
+
 using AriaHR.Modules.Requests.API;
 using AriaHR.Modules.Requests.Infrastructure;
+
 using AriaHR.API.DataRepair;
 
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
+
 using Scalar.AspNetCore;
+
+// ============================================================
+// APPLICATION BUILDER
+// ============================================================
 
 var builder = WebApplication.CreateBuilder(args);
 
+// ============================================================
+// 01. COMMON SERVICES
+// ============================================================
 
-#region Common Services
+#region 01. COMMON SERVICES
+
 builder.Services.AddHttpContextAccessor();
 
 builder.Services.AddScoped<
-    AriaHR.Shared.Services.ICurrentUserService,
-    AriaHR.Shared.Services.CurrentUserService>();
+    ICurrentUserService,
+    CurrentUserService>();
 
-builder.Services.AddControllers()
+builder.Services
+    .AddControllers()
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.Converters.Add(
             new UtcDateTimeJsonConverter());
     });
+
 #endregion
 
-#region Module API Registration
+// ============================================================
+// 02. MODULE API REGISTRATION
+// ============================================================
+
+#region 02. MODULE API REGISTRATION
+
 builder.Services.AddIdentityApi();
 builder.Services.AddOrganizationApi();
 builder.Services.AddAttendanceApi();
 builder.Services.AddSchedulingApi();
 builder.Services.AddRequestsApi();
 builder.Services.AddNotificationApi();
+
 #endregion
 
-#region Database Configuration
+// ============================================================
+// 03. DATABASE CONFIGURATION
+// ============================================================
+
+#region 03. DATABASE CONFIGURATION
+
 var connectionString =
     builder.Configuration.GetConnectionString("DefaultConnection");
 
@@ -57,9 +88,15 @@ if (string.IsNullOrWhiteSpace(connectionString))
     throw new InvalidOperationException(
         "Database connection string is not configured.");
 }
+
 #endregion
 
-#region JWT Configuration
+// ============================================================
+// 04. JWT CONFIGURATION
+// ============================================================
+
+#region 04. JWT CONFIGURATION
+
 var jwtKey =
     builder.Configuration["Jwt:SecretKey"]
     ?? builder.Configuration["Jwt:Key"];
@@ -107,42 +144,86 @@ builder.Services.AddAuthentication(options =>
                 Encoding.UTF8.GetBytes(jwtKey))
         };
 });
+
 #endregion
 
-#region CORS
+// ============================================================
+// 05. CORS CONFIGURATION
+// ============================================================
+
+#region 05. CORS CONFIGURATION
+
+var allowedOrigins =
+    builder.Configuration
+        .GetSection("Cors:AllowedOrigins")
+        .Get<string[]>() ?? [];
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("Frontend", policy =>
     {
-        policy
-            .WithOrigins(
+        var origins = allowedOrigins
+            .Where(origin =>
+                !string.IsNullOrWhiteSpace(origin))
+            .ToArray();
+
+        if (origins.Length > 0)
+        {
+            policy.WithOrigins(origins);
+        }
+        else if (builder.Environment.IsDevelopment())
+        {
+            policy.WithOrigins(
                 "http://localhost:4200",
-                "https://localhost:4200")
+                "https://localhost:4200");
+        }
+
+        policy
             .AllowAnyHeader()
             .AllowAnyMethod();
     });
 });
+
 #endregion
 
-#region Authorization
+// ============================================================
+// 06. AUTHORIZATION POLICIES
+// ============================================================
+
+#region 06. AUTHORIZATION POLICIES
+
 builder.Services.AddAuthorization(options =>
 {
-    options.AddPolicy("SystemAdminPolicy",
+    options.AddPolicy(
+        "SystemAdminPolicy",
         policy => policy.RequireRole("SystemAdmin"));
 
-    options.AddPolicy("CenterManagerPolicy",
+    options.AddPolicy(
+        "CenterManagerPolicy",
         policy => policy.RequireRole(
-            "CenterManager", "SystemAdmin"));
+            "CenterManager",
+            "SystemAdmin"));
 
-    options.AddPolicy("EmployeePolicy",
+    options.AddPolicy(
+        "EmployeePolicy",
         policy => policy.RequireRole(
-            "Employee", "CenterManager", "SystemAdmin"));
+            "Employee",
+            "CenterManager",
+            "SystemAdmin"));
 });
+
 #endregion
 
-#region OpenAPI Configuration
+// ============================================================
+// 07. OPENAPI CONFIGURATION
+// ============================================================
+
+#region 07. OPENAPI CONFIGURATION
+
 builder.Services.AddOpenApi(options =>
 {
+    // JWT SECURITY SCHEME
+
     options.AddDocumentTransformer(
         (document, context, cancellationToken) =>
         {
@@ -164,6 +245,8 @@ builder.Services.AddOpenApi(options =>
 
             return Task.CompletedTask;
         });
+
+    // JWT SECURITY FOR AUTHORIZED OPERATIONS
 
     options.AddOperationTransformer(
         (operation, context, cancellationToken) =>
@@ -201,33 +284,57 @@ builder.Services.AddOpenApi(options =>
             return Task.CompletedTask;
         });
 });
+
 #endregion
 
-#region Module Infrastructure Registration
+// ============================================================
+// 08. MODULE INFRASTRUCTURE REGISTRATION
+// ============================================================
+
+#region 08. MODULE INFRASTRUCTURE REGISTRATION
+
 builder.Services.AddIdentityModule(
-    builder.Configuration, connectionString);
+    builder.Configuration,
+    connectionString);
 
 builder.Services.AddOrganizationModule(
-    builder.Configuration, connectionString);
+    builder.Configuration,
+    connectionString);
 
 builder.Services.AddAttendanceModule(
-    builder.Configuration, connectionString);
+    builder.Configuration,
+    connectionString);
 
 builder.Services.AddSchedulingModule(
-    builder.Configuration, connectionString);
+    builder.Configuration,
+    connectionString);
 
 builder.Services.AddRequestsModule(
-    builder.Configuration, connectionString);
+    builder.Configuration,
+    connectionString);
 
 builder.Services.AddNotificationModule(
-    builder.Configuration, connectionString);
+    builder.Configuration,
+    connectionString);
+
 #endregion
 
-#region Build Application
+// ============================================================
+// 09. BUILD APPLICATION
+// ============================================================
+
+#region 09. BUILD APPLICATION
+
 var app = builder.Build();
+
 #endregion
 
-#region OpenAPI - Disabled by default in Production
+// ============================================================
+// 10. OPENAPI AND SCALAR CONFIGURATION
+// ============================================================
+
+#region 10. OPENAPI AND SCALAR CONFIGURATION
+
 var enableApiDocumentation =
     app.Environment.IsDevelopment()
     || builder.Configuration.GetValue<bool>(
@@ -235,52 +342,102 @@ var enableApiDocumentation =
 
 if (enableApiDocumentation)
 {
-    app.MapOpenApi();
+    // OPENAPI JSON
+    app.MapOpenApi()
+        .AllowAnonymous();
 
+    // SCALAR UI
     app.MapScalarApiReference(options =>
     {
         options
             .WithTitle("AriaHR API")
             .WithTheme(ScalarTheme.Default);
-    });
+    })
+    .AllowAnonymous();
 }
+
 #endregion
 
-#region Middleware Pipeline
+// ============================================================
+// 11. HTTPS AND STATIC FILES MIDDLEWARE
+// ============================================================
+
+#region 11. HTTPS AND STATIC FILES MIDDLEWARE
+
 app.UseHttpsRedirection();
 
 app.UseDefaultFiles();
+
 app.UseStaticFiles();
+
+#endregion
+
+// ============================================================
+// 12. ROUTING AND CORS MIDDLEWARE
+// ============================================================
+
+#region 12. ROUTING AND CORS MIDDLEWARE
 
 app.UseRouting();
 
 app.UseCors("Frontend");
 
+#endregion
+
+// ============================================================
+// 13. AUTHENTICATION AND AUTHORIZATION MIDDLEWARE
+// ============================================================
+
+#region 13. AUTHENTICATION AND AUTHORIZATION MIDDLEWARE
+
 app.UseAuthentication();
+
 app.UseAuthorization();
+
 #endregion
 
-#region Controllers
+// ============================================================
+// 14. CONTROLLERS AND DATA INITIALIZATION
+// ============================================================
+
+#region 14. CONTROLLERS AND DATA INITIALIZATION
+
 app.MapControllers();
-#endregion
 
-#region Controlled Data Initialization
+// IDENTITY SEED
+
 if (builder.Configuration.GetValue<bool>(
         "DataInitialization:RunIdentitySeed"))
 {
     await app.SeedIdentityAsync();
 }
 
+// CENTER MANAGER REPAIR
+
 if (builder.Configuration.GetValue<bool>(
         "DataInitialization:RunCenterManagerRepair"))
 {
     await app.RepairUnlinkedCenterManagersAsync();
 }
+
 #endregion
 
-#region Angular SPA Fallback
+// ============================================================
+// 15. ANGULAR SPA FALLBACK
+// ============================================================
+
+#region 15. ANGULAR SPA FALLBACK
+
 app.MapFallbackToFile("index.html");
 
-app.Run();
 #endregion
 
+// ============================================================
+// 16. RUN APPLICATION
+// ============================================================
+
+#region 16. RUN APPLICATION
+
+app.Run();
+
+#endregion
