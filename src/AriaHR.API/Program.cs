@@ -39,18 +39,11 @@ using Microsoft.OpenApi;
 
 using Scalar.AspNetCore;
 
-// ============================================================
-// APPLICATION BUILDER
-// ============================================================
-
+#region Application Builder
 var builder = WebApplication.CreateBuilder(args);
+#endregion
 
-// ============================================================
-// 01. COMMON SERVICES
-// ============================================================
-
-#region 01. COMMON SERVICES
-
+#region Common Services
 builder.Services.AddHttpContextAccessor();
 
 builder.Services.AddScoped<
@@ -67,27 +60,16 @@ builder.Services
 
 #endregion
 
-// ============================================================
-// 02. MODULE API REGISTRATION
-// ============================================================
-
-#region 02. MODULE API REGISTRATION
-
+#region Module Api Registration
 builder.Services.AddIdentityApi();
 builder.Services.AddOrganizationApi();
 builder.Services.AddAttendanceApi();
 builder.Services.AddSchedulingApi();
 builder.Services.AddRequestsApi();
 builder.Services.AddNotificationApi();
-
 #endregion
 
-// ============================================================
-// 03. DATABASE CONFIGURATION
-// ============================================================
-
-#region 03. DATABASE CONFIGURATION
-
+#region DataBase Configuration
 var connectionString =
     builder.Configuration.GetConnectionString("DefaultConnection");
 
@@ -96,15 +78,9 @@ if (string.IsNullOrWhiteSpace(connectionString))
     throw new InvalidOperationException(
         "Database connection string is not configured.");
 }
-
 #endregion
 
-// ============================================================
-// 04. JWT CONFIGURATION
-// ============================================================
-
-#region 04. JWT CONFIGURATION
-
+#region Jwt Configuration
 var jwtKey =
     builder.Configuration["Jwt:SecretKey"]
     ?? builder.Configuration["Jwt:Key"];
@@ -152,15 +128,9 @@ builder.Services.AddAuthentication(options =>
                 Encoding.UTF8.GetBytes(jwtKey))
         };
 });
-
 #endregion
 
-// ============================================================
-// 05. CORS CONFIGURATION
-// ============================================================
-
-#region 05. CORS CONFIGURATION
-
+#region Cors Configuration
 var allowedOrigins =
     builder.Configuration
         .GetSection("Cors:AllowedOrigins")
@@ -194,12 +164,7 @@ builder.Services.AddCors(options =>
 
 #endregion
 
-// ============================================================
-// 06. AUTHORIZATION POLICIES
-// ============================================================
-
-#region 06. AUTHORIZATION POLICIES
-
+#region Authorization Policies
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy(
@@ -219,14 +184,9 @@ builder.Services.AddAuthorization(options =>
             "CenterManager",
             "SystemAdmin"));
 });
-
 #endregion
 
-// ============================================================
-// 07. OPENAPI CONFIGURATION
-// ============================================================
-
-#region 07. OPENAPI CONFIGURATION
+#region OpenAPi Configuration
 
 builder.Services.AddOpenApi(options =>
 {
@@ -295,14 +255,7 @@ builder.Services.AddOpenApi(options =>
 
 #endregion
 
-// ============================================================
-// 07.1. HEALTH CHECKS
-// ============================================================
-
-#region 07.1. HEALTH CHECKS
-
-// Exposes whether the SQL Server database behind the API is reachable, so a
-// broken production connection string is visible without reading server logs.
+#region Health Checks
 builder.Services.AddHealthChecks()
     .AddCheck<DatabaseHealthCheck>(
         "database",
@@ -310,11 +263,7 @@ builder.Services.AddHealthChecks()
 
 #endregion
 
-// ============================================================
-// 08. MODULE INFRASTRUCTURE REGISTRATION
-// ============================================================
-
-#region 08. MODULE INFRASTRUCTURE REGISTRATION
+#region Module Infrastructure Registeration
 
 builder.Services.AddIdentityModule(
     builder.Configuration,
@@ -342,22 +291,11 @@ builder.Services.AddNotificationModule(
 
 #endregion
 
-// ============================================================
-// 09. BUILD APPLICATION
-// ============================================================
-
-#region 09. BUILD APPLICATION
-
+#region Build Application
 var app = builder.Build();
-
 #endregion
 
-// ============================================================
-// 10. OPENAPI AND SCALAR CONFIGURATION
-// ============================================================
-
-#region 10. OPENAPI AND SCALAR CONFIGURATION
-
+#region OpenAPi And Scalar Configuration
 var enableApiDocumentation =
     app.Environment.IsDevelopment()
     || builder.Configuration.GetValue<bool>(
@@ -381,11 +319,7 @@ if (enableApiDocumentation)
 
 #endregion
 
-// ============================================================
-// 10.1. STARTUP DIAGNOSTICS
-// ============================================================
-
-#region 10.1. STARTUP DIAGNOSTICS (NEVER BLOCKS STARTUP)
+#region Startup Diagnostics
 
 var startupLogger = app.Services.GetRequiredService<ILogger<Program>>();
 
@@ -445,14 +379,7 @@ if (builder.Configuration.GetValue("Diagnostics:VerifyDatabaseOnStartup", true))
 
 #endregion
 
-// ============================================================
-// 10.2. EXCEPTION HANDLING
-// ============================================================
-
-#region 10.2. EXCEPTION HANDLING
-
-// Must run first so every unhandled exception - including SQL Server failures -
-// is logged and answered with a traceable ProblemDetails instead of an empty 500.
+#region Exception Handling
 app.UseExceptionHandler(errorApp =>
 {
     errorApp.Run(async context =>
@@ -494,11 +421,7 @@ app.UseExceptionHandler(errorApp =>
 
 #endregion
 
-// ============================================================
-// 11. HTTPS AND STATIC FILES MIDDLEWARE
-// ============================================================
-
-#region 11. HTTPS AND STATIC FILES MIDDLEWARE
+#region Https and Static MiddleWare
 
 app.UseHttpsRedirection();
 
@@ -508,11 +431,7 @@ app.UseStaticFiles();
 
 #endregion
 
-// ============================================================
-// 12. ROUTING AND CORS MIDDLEWARE
-// ============================================================
-
-#region 12. ROUTING AND CORS MIDDLEWARE
+#region Routing and Cors MiddleWare
 
 app.UseRouting();
 
@@ -520,11 +439,7 @@ app.UseCors("Frontend");
 
 #endregion
 
-// ============================================================
-// 13. AUTHENTICATION AND AUTHORIZATION MIDDLEWARE
-// ============================================================
-
-#region 13. AUTHENTICATION AND AUTHORIZATION MIDDLEWARE
+#region Authentication and Authorization MiddleWare
 
 app.UseAuthentication();
 
@@ -532,23 +447,15 @@ app.UseAuthorization();
 
 #endregion
 
-// ============================================================
-// 14. CONTROLLERS AND DATA INITIALIZATION
-// ============================================================
-
-#region 14. CONTROLLERS AND DATA INITIALIZATION
+#region Controllers and Data Initialization
 
 app.MapControllers();
-
-// IDENTITY SEED
 
 if (builder.Configuration.GetValue<bool>(
         "DataInitialization:RunIdentitySeed"))
 {
     await app.SeedIdentityAsync();
 }
-
-// CENTER MANAGER REPAIR
 
 if (builder.Configuration.GetValue<bool>(
         "DataInitialization:RunCenterManagerRepair"))
@@ -558,11 +465,7 @@ if (builder.Configuration.GetValue<bool>(
 
 #endregion
 
-// ============================================================
-// 14.1. HEALTH ENDPOINTS
-// ============================================================
-
-#region 14.1. HEALTH ENDPOINTS
+#region Health EndPoints
 
 var healthOptions = new HealthCheckOptions
 {
@@ -577,41 +480,23 @@ app.MapHealthChecks("/api/health", healthOptions)
 
 #endregion
 
-// ============================================================
-// 14.2. API NOT FOUND
-// ============================================================
+#region APi Not Found
 
-#region 14.2. API NOT FOUND
-
-// Unknown API routes must answer JSON, not the Angular shell: serving
-// index.html with 200 for /api/* makes a wrong URL look like a success.
 app.MapFallback("/api/{**slug}", ApiNotFound);
 
 #endregion
 
-// ============================================================
-// 15. ANGULAR SPA FALLBACK
-// ============================================================
-
-#region 15. ANGULAR SPA FALLBACK
+#region Angular SPA FallBack
 
 app.MapFallbackToFile("index.html");
 
 #endregion
 
-// ============================================================
-// 16. RUN APPLICATION
-// ============================================================
-
-#region 16. RUN APPLICATION
+#region Run Application
 
 app.Run();
 
 #endregion
-
-// ============================================================
-// HELPER ENDPOINTS
-// ============================================================
 
 static IResult ApiNotFound(HttpContext context)
 {
