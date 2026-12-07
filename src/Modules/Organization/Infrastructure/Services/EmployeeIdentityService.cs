@@ -71,6 +71,8 @@ public class EmployeeIdentityService : IEmployeeIdentityService
             throw new ArgumentException("کد پرسنلی الزامی است.", nameof(request.PersonnelCode));
         }
 
+        EnsurePersonnelCodeLength(trimmedPersonnelCode);
+
         string trimmedNationalCode = OrganizationValueNormalizer.NormalizeCode(request.NationalCode);
         if (!IsValidNationalCode(trimmedNationalCode))
         {
@@ -120,8 +122,13 @@ public class EmployeeIdentityService : IEmployeeIdentityService
             throw new InvalidOperationException("Role 'Employee' does not exist in the database.");
         }
 
-        // Normalize email if provided
+        // Normalize email if provided and reject malformed addresses, matching the
+        // validation already applied to manager emails in this module.
         string? normalizedEmail = string.IsNullOrWhiteSpace(request.Email) ? null : request.Email.Trim();
+        if (normalizedEmail != null && !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(normalizedEmail))
+        {
+            throw new ArgumentException("فرمت ایمیل نامعتبر است.", nameof(request.Email));
+        }
 
         // 3. Check for existing user with normalized phone number
         var existingUser = await _identityDbContext.Users
@@ -479,6 +486,8 @@ public class EmployeeIdentityService : IEmployeeIdentityService
             throw new ArgumentException("کد پرسنلی الزامی است.", nameof(request.PersonnelCode));
         }
 
+        EnsurePersonnelCodeLength(trimmedPersonnelCode);
+
         if (!IsValidNationalCode(trimmedNationalCode))
         {
             throw new ArgumentException("کد ملی باید ۱۰ رقم باشد.", nameof(request.NationalCode));
@@ -544,7 +553,14 @@ public class EmployeeIdentityService : IEmployeeIdentityService
         employee.NationalCode = trimmedNationalCode;
         employee.BirthDate = request.BirthDate;
         employee.HireDate = request.HireDate;
-        employee.IsActive = request.IsActive;
+
+        // An omitted IsActive leaves the current state untouched instead of defaulting to
+        // true, so editing identity data cannot silently re-enable a suspended account.
+        if (request.IsActive.HasValue)
+        {
+            employee.IsActive = request.IsActive.Value;
+        }
+
         employee.UpdatedAtUtc = now;
         employee.UpdatedByUserId = currentUserId;
 
@@ -562,7 +578,11 @@ public class EmployeeIdentityService : IEmployeeIdentityService
         }
 
         user.Gender = string.IsNullOrWhiteSpace(request.Gender) ? null : request.Gender.Trim();
-        user.IsActive = request.IsActive;
+        if (request.IsActive.HasValue)
+        {
+            user.IsActive = request.IsActive.Value;
+        }
+
         user.UpdatedAtUtc = now;
         user.UpdatedByUserId = currentUserId;
 
@@ -741,6 +761,18 @@ public class EmployeeIdentityService : IEmployeeIdentityService
     private static bool IsValidNationalCode(string nationalCode)
     {
         return nationalCode.Length == 10 && nationalCode.All(char.IsDigit);
+    }
+
+    /// <summary>
+    /// The column is nvarchar(50); a longer value would only fail at INSERT with a
+    /// truncation error and surface as an unhandled 500, so it is rejected as input.
+    /// </summary>
+    private static void EnsurePersonnelCodeLength(string personnelCode)
+    {
+        if (personnelCode.Length > 50)
+        {
+            throw new ArgumentException("کد پرسنلی نمی‌تواند بیشتر از ۵۰ کاراکتر باشد.", "PersonnelCode");
+        }
     }
 
     /// <summary>
