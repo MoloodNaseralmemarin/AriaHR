@@ -479,6 +479,122 @@ public class EmployeeManagementTests
         Assert.Equal("image/jpeg", fileResult.ContentType);
     }
 
+    [Theory]
+    [InlineData("not-an-email")]
+    [InlineData("missing-at-sign.example.com")]
+    [InlineData("user@")]
+    public async Task CreateEmployee_WithMalformedEmail_ThrowsArgumentException(string email)
+    {
+        var (orgDb, identityDb) = GetInMemoryDbContexts();
+        await SeedEmployeeRoleAsync(identityDb);
+        var orgId = await SeedOrganizationAsync(orgDb, "EMAIL-01");
+        var service = new EmployeeIdentityService(orgDb, identityDb);
+
+        var request = CreateRequest("09121230070", "1234567890", "P-EMAIL-1");
+        request.Email = email;
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            service.CreateEmployeeWithUserAsync(request, orgId, Guid.NewGuid()));
+
+        Assert.Contains("فرمت ایمیل نامعتبر است", ex.Message);
+        Assert.Empty(identityDb.Users);
+        Assert.Empty(orgDb.Employees);
+    }
+
+    [Fact]
+    public async Task CreateEmployee_WithPersonnelCodeLongerThanColumnLength_ThrowsArgumentException()
+    {
+        var (orgDb, identityDb) = GetInMemoryDbContexts();
+        await SeedEmployeeRoleAsync(identityDb);
+        var orgId = await SeedOrganizationAsync(orgDb, "CODE-01");
+        var service = new EmployeeIdentityService(orgDb, identityDb);
+
+        var request = CreateRequest("09121230071", "1234567890", new string('P', 51));
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            service.CreateEmployeeWithUserAsync(request, orgId, Guid.NewGuid()));
+
+        Assert.Contains("کد پرسنلی نمی‌تواند بیشتر از", ex.Message);
+        Assert.Empty(orgDb.Employees);
+    }
+
+    [Fact]
+    public async Task UpdateEmployee_WithLongPersonnelCode_ThrowsAndKeepsStoredValue()
+    {
+        var (orgDb, identityDb) = GetInMemoryDbContexts();
+        await SeedEmployeeRoleAsync(identityDb);
+        var orgId = await SeedOrganizationAsync(orgDb, "CODE-02");
+        var service = new EmployeeIdentityService(orgDb, identityDb);
+
+        var created = await service.CreateEmployeeWithUserAsync(
+            CreateRequest("09121230072", "1234567890", "P-CODE-2"),
+            orgId,
+            Guid.NewGuid());
+
+        var request = CreateUpdateRequest(created);
+        request.PersonnelCode = new string('P', 51);
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            service.UpdateEmployeeAsync(created.Id, request, Guid.NewGuid(), true, null));
+
+        var stored = await orgDb.Employees.AsNoTracking().FirstAsync(e => e.Id == created.Id);
+        Assert.Equal("P-CODE-2", stored.PersonnelCode);
+    }
+
+    [Fact]
+    public async Task UpdateEmployee_WithoutIsActive_KeepsDeactivatedEmployeeInactive()
+    {
+        var (orgDb, identityDb) = GetInMemoryDbContexts();
+        await SeedEmployeeRoleAsync(identityDb);
+        var orgId = await SeedOrganizationAsync(orgDb, "STATUS-01");
+        var service = new EmployeeIdentityService(orgDb, identityDb);
+
+        var created = await service.CreateEmployeeWithUserAsync(
+            CreateRequest("09121230073", "1234567890", "P-STATUS-1"),
+            orgId,
+            Guid.NewGuid());
+
+        await service.SetEmployeeActiveAsync(created.Id, false, Guid.NewGuid(), true, null);
+
+        var request = CreateUpdateRequest(created);
+        request.IsActive = null;
+
+        var updated = await service.UpdateEmployeeAsync(created.Id, request, Guid.NewGuid(), true, null);
+
+        Assert.False(updated.IsActive);
+
+        var storedEmployee = await orgDb.Employees.AsNoTracking().FirstAsync(e => e.Id == created.Id);
+        var storedUser = await identityDb.Users.AsNoTracking().FirstAsync(u => u.Id == created.UserId);
+        Assert.False(storedEmployee.IsActive);
+        Assert.False(storedUser.IsActive);
+    }
+
+    [Fact]
+    public async Task UpdateEmployee_WithExplicitIsActiveTrue_ReactivatesEmployeeAndUser()
+    {
+        var (orgDb, identityDb) = GetInMemoryDbContexts();
+        await SeedEmployeeRoleAsync(identityDb);
+        var orgId = await SeedOrganizationAsync(orgDb, "STATUS-02");
+        var service = new EmployeeIdentityService(orgDb, identityDb);
+
+        var created = await service.CreateEmployeeWithUserAsync(
+            CreateRequest("09121230074", "1234567890", "P-STATUS-2"),
+            orgId,
+            Guid.NewGuid());
+
+        await service.SetEmployeeActiveAsync(created.Id, false, Guid.NewGuid(), true, null);
+
+        var request = CreateUpdateRequest(created);
+        request.IsActive = true;
+
+        var updated = await service.UpdateEmployeeAsync(created.Id, request, Guid.NewGuid(), true, null);
+
+        Assert.True(updated.IsActive);
+
+        var storedUser = await identityDb.Users.AsNoTracking().FirstAsync(u => u.Id == created.UserId);
+        Assert.True(storedUser.IsActive);
+    }
+
     private static EmployeesController BuildController(
         EmployeeIdentityService identityService,
         string role,

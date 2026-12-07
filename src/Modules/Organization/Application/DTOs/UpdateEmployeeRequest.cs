@@ -14,7 +14,13 @@ public class UpdateEmployeeRequest
     public DateOnly BirthDate { get; set; }
     public DateOnly HireDate { get; set; }
     public string? Gender { get; set; }
-    public bool IsActive { get; set; } = true;
+
+    /// <summary>
+    /// Optional: when omitted the employee keeps its current activation state, because a
+    /// request that only edits identity data must not silently reactivate a suspended
+    /// employee (and their login). Use the activate/deactivate endpoints to change it.
+    /// </summary>
+    public bool? IsActive { get; set; }
     public bool RemoveProfileImage { get; set; }
     public IFormFile? ProfileImage { get; set; }
 }
