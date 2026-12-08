@@ -136,6 +136,9 @@ public class QrCodeManagementUseCase : IQrCodeManagementUseCase
                     400);
             }
 
+            // In GPS_ONLY mode QR scanning is completely disabled, so the switch cannot be turned on.
+            EnsureQrCodeAllowedByMode(workLocation);
+
             if (string.IsNullOrWhiteSpace(workLocation.QrCodeIdentifier))
             {
                 workLocation.QrCodeIdentifier = CreateWorkLocationUseCase.GenerateIdentifier();
@@ -216,9 +219,22 @@ public class QrCodeManagementUseCase : IQrCodeManagementUseCase
 
     private static void EnsureEnabled(WorkLocation workLocation)
     {
+        EnsureQrCodeAllowedByMode(workLocation);
+
         if (!workLocation.QrCodeEnabled)
         {
             throw new QrCodeOperationException("QR_CODE_DISABLED", "کد کیوآر این محل کار غیرفعال است.", 400);
+        }
+    }
+
+    private static void EnsureQrCodeAllowedByMode(WorkLocation workLocation)
+    {
+        if (workLocation.AttendanceVerificationMode != AriaHR.Shared.Enums.AttendanceMethod.GpsAndQr)
+        {
+            throw new QrCodeOperationException(
+                "QR_CODE_DISABLED",
+                "روش احراز هویت این محل کار GPS_ONLY است و کد کیوآر برای آن غیرفعال می‌باشد.",
+                400);
         }
     }
 

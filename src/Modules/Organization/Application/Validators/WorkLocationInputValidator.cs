@@ -1,4 +1,5 @@
 using AriaHR.Modules.Organization.Application.Options;
+using AriaHR.Shared.Enums;
 
 namespace AriaHR.Modules.Organization.Application.Validators;
 
@@ -51,6 +52,37 @@ public static class WorkLocationInputValidator
         {
             throw new ArgumentException($"شعاع محدوده نمی‌تواند بیشتر از {options.MaxAllowedRadiusMeters} متر باشد.");
         }
+    }
+
+    /// <summary>
+    /// Resolves the requested attendance verification mode. Null means "not supplied": the caller decides
+    /// whether that means the default mode (create) or keeping the stored value (update).
+    /// Unsupported values are rejected so a typo can never silently disable QR validation.
+    /// </summary>
+    public static AttendanceMethod? ParseVerificationMode(string? requestedMode)
+    {
+        if (string.IsNullOrWhiteSpace(requestedMode))
+        {
+            return null;
+        }
+
+        if (!AttendanceVerificationModes.TryParse(requestedMode, out var mode) ||
+            !AttendanceVerificationModes.IsSupported(mode))
+        {
+            throw new ArgumentException(
+                $"روش احراز هویت حضور نامعتبر است. مقادیر مجاز: {AttendanceVerificationModes.GpsOnlyName} یا {AttendanceVerificationModes.QrCodeAndGpsName}.");
+        }
+
+        return mode;
+    }
+
+    /// <summary>
+    /// QR scanning is only possible in QR_CODE_AND_GPS mode, so the flag always follows the mode instead of
+    /// being an independent switch that could contradict it.
+    /// </summary>
+    public static bool ResolveQrCodeEnabled(AttendanceMethod mode)
+    {
+        return mode == AttendanceMethod.GpsAndQr;
     }
 
     public static int ValidateRotationInterval(int? requestedMinutes, QrCodeOptions options)

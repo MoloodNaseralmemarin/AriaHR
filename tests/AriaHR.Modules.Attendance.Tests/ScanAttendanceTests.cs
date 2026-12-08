@@ -62,17 +62,6 @@ public class ScanAttendanceTests
         }
     }
 
-    private class FakeOrganizationLookupService : IOrganizationLookupService
-    {
-        public AttendanceMethod Method { get; set; } = AttendanceMethod.GpsAndQr;
-
-        public Task<string?> GetOrganizationNameByIdAsync(Guid organizationId, CancellationToken cancellationToken = default)
-            => Task.FromResult<string?>("Test Center");
-
-        public Task<AttendanceMethod> GetAttendanceMethodAsync(Guid organizationId, CancellationToken cancellationToken = default)
-            => Task.FromResult(Method);
-    }
-
     private class FakeWorkLocationLookupService : IWorkLocationLookupService
     {
         public Guid OrganizationId { get; set; } = Guid.NewGuid();
@@ -81,6 +70,12 @@ public class ScanAttendanceTests
         public string? QrErrorMessage { get; set; }
         public bool LocationActive { get; set; } = true;
         public decimal AllowedRadius { get; set; } = AllowedRadiusMeters;
+
+        /// <summary>Verification mode stored on the work location (never taken from the request).</summary>
+        public AttendanceMethod VerificationMode { get; set; } = AttendanceMethod.GpsAndQr;
+
+        /// <summary>Additional active locations owned by the same center.</summary>
+        public List<WorkLocationDetailsDto> AdditionalLocations { get; } = new();
 
         public Task<WorkLocationDetailsDto?> GetWorkLocationByIdAsync(Guid workLocationId, CancellationToken cancellationToken = default)
         {
@@ -92,8 +87,9 @@ public class ScanAttendanceTests
                 WorkLocationLongitude,
                 AllowedRadius,
                 LocationActive,
-                true,
-                5));
+                VerificationMode == AttendanceMethod.GpsAndQr,
+                5,
+                VerificationMode));
         }
 
         public Task<WorkLocationDetailsDto?> GetWorkLocationForOrganizationAsync(Guid organizationId, CancellationToken cancellationToken = default)
@@ -111,14 +107,19 @@ public class ScanAttendanceTests
                 WorkLocationLongitude,
                 AllowedRadius,
                 LocationActive,
-                true,
-                5);
+                VerificationMode == AttendanceMethod.GpsAndQr,
+                5,
+                VerificationMode);
 
-            IReadOnlyList<WorkLocationDetailsDto> list = LocationActive
-                ? new List<WorkLocationDetailsDto> { location }
-                : Array.Empty<WorkLocationDetailsDto>();
+            var list = new List<WorkLocationDetailsDto>();
+            if (LocationActive)
+            {
+                list.Add(location);
+            }
 
-            return Task.FromResult(list);
+            list.AddRange(AdditionalLocations);
+
+            return Task.FromResult<IReadOnlyList<WorkLocationDetailsDto>>(list);
         }
 
         public Task<QrCodeValidationResultDto> ValidateQrCodeAsync(string qrCodeToken, Guid? expectedOrganizationId = null, DateTime? nowUtc = null, CancellationToken cancellationToken = default)
@@ -138,7 +139,7 @@ public class ScanAttendanceTests
             return Task.FromResult(new QrCodeValidationResultDto(
                 true,
                 null,
-                null,
+                Guid.NewGuid(),
                 WorkLocationId,
                 OrganizationId,
                 "Dynamic",
@@ -164,7 +165,6 @@ public class ScanAttendanceTests
         public required FakeCurrentUserService CurrentUser { get; init; }
         public required FakeEmployeeLookupService EmployeeLookup { get; init; }
         public required FakeWorkLocationLookupService LocationLookup { get; init; }
-        public required FakeOrganizationLookupService OrganizationLookup { get; init; }
         public required FakeShiftLookupService ShiftLookup { get; init; }
         public required ScanAttendanceUseCase UseCase { get; init; }
 
@@ -186,7 +186,6 @@ public class ScanAttendanceTests
             AllowedRadius = allowedRadiusMeters
         };
         var shiftLookup = new FakeShiftLookupService();
-        var organizationLookup = new FakeOrganizationLookupService();
 
         var gpsOptions = Options.Create(new GpsValidationOptions
         {
@@ -197,7 +196,6 @@ public class ScanAttendanceTests
         });
 
         var authenticationService = new AttendanceAuthenticationService(
-            organizationLookup,
             locationLookup,
             gpsOptions);
 
@@ -217,7 +215,6 @@ public class ScanAttendanceTests
             CurrentUser = currentUser,
             EmployeeLookup = employeeLookup,
             LocationLookup = locationLookup,
-            OrganizationLookup = organizationLookup,
             ShiftLookup = shiftLookup,
             UseCase = useCase
         };
@@ -702,7 +699,7 @@ public class ScanAttendanceTests
     public async Task Scan_GpsOnlyCenter_WithoutQrCode_RegistersAttendanceWithoutQr()
     {
         using var harness = CreateHarness();
-        harness.OrganizationLookup.Method = AttendanceMethod.GpsOnly;
+        harness.LocationLookup.VerificationMode = AttendanceMethod.GpsOnly;
 
         var request = BuildRequest(distanceMeters: 3);
         request.QRCodeToken = null;
@@ -723,7 +720,7 @@ public class ScanAttendanceTests
     public async Task Scan_GpsOnlyCenter_WithQrCode_IsRejected()
     {
         using var harness = CreateHarness();
-        harness.OrganizationLookup.Method = AttendanceMethod.GpsOnly;
+        harness.LocationLookup.VerificationMode = AttendanceMethod.GpsOnly;
 
         var ex = await Assert.ThrowsAsync<AttendanceScanException>(() => harness.UseCase.ExecuteAsync(BuildRequest()));
 
@@ -749,7 +746,7 @@ public class ScanAttendanceTests
     public async Task Scan_GpsOnlyCenter_WithoutGps_IsRejected()
     {
         using var harness = CreateHarness();
-        harness.OrganizationLookup.Method = AttendanceMethod.GpsOnly;
+        harness.LocationLookup.VerificationMode = AttendanceMethod.GpsOnly;
 
         var request = BuildRequest();
         request.QRCodeToken = null;
@@ -766,7 +763,7 @@ public class ScanAttendanceTests
     public async Task Scan_GpsOnlyCenter_OutsideAllowedRadius_IsRejected()
     {
         using var harness = CreateHarness();
-        harness.OrganizationLookup.Method = AttendanceMethod.GpsOnly;
+        harness.LocationLookup.VerificationMode = AttendanceMethod.GpsOnly;
 
         var request = BuildRequest(distanceMeters: 15);
         request.QRCodeToken = null;
@@ -781,7 +778,7 @@ public class ScanAttendanceTests
     public async Task Scan_ChangingTheCenterMethod_IsEnforcedImmediately()
     {
         using var harness = CreateHarness();
-        harness.OrganizationLookup.Method = AttendanceMethod.GpsOnly;
+        harness.LocationLookup.VerificationMode = AttendanceMethod.GpsOnly;
 
         var gpsOnlyRequest = BuildRequest(distanceMeters: 3);
         gpsOnlyRequest.QRCodeToken = null;
@@ -790,7 +787,7 @@ public class ScanAttendanceTests
 
         // Switching the center to GPS + QR must reject the very next request that has no QR code,
         // even though this employee now has an active check-in.
-        harness.OrganizationLookup.Method = AttendanceMethod.GpsAndQr;
+        harness.LocationLookup.VerificationMode = AttendanceMethod.GpsAndQr;
 
         var noQrRequest = BuildRequest(action: "CheckOut");
         noQrRequest.QRCodeToken = null;
@@ -811,5 +808,121 @@ public class ScanAttendanceTests
 
         Assert.Equal(AttendanceErrorCodes.IdempotencyKeyReused, ex.Code);
         Assert.Single(await harness.Db.AttendanceRecords.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Scan_QrCodeAndGpsLocation_WithValidQrAndGps_IsAccepted()
+    {
+        using var harness = CreateHarness();
+        harness.LocationLookup.VerificationMode = AttendanceMethod.GpsAndQr;
+
+        var response = await harness.UseCase.ExecuteAsync(BuildRequest(distanceMeters: 2, accuracyMeters: 3));
+
+        Assert.True(response.Success);
+        Assert.Equal("GpsAndQr", response.Data!.AttendanceMethod);
+        Assert.True(response.Data.QrCodeVerified);
+
+        var record = await harness.Db.AttendanceRecords.SingleAsync();
+        Assert.Equal("QRCode", record.Method);
+        Assert.NotNull(record.QRCodeId);
+        Assert.Equal(harness.LocationLookup.WorkLocationId, record.WorkLocationId);
+    }
+
+    [Fact]
+    public async Task Scan_QrCodeAndGpsLocation_InvalidQrCode_IsRejected()
+    {
+        using var harness = CreateHarness();
+        harness.LocationLookup.VerificationMode = AttendanceMethod.GpsAndQr;
+        harness.LocationLookup.QrErrorCode = AttendanceErrorCodes.QrCodeInvalid;
+
+        var ex = await Assert.ThrowsAsync<AttendanceScanException>(() => harness.UseCase.ExecuteAsync(BuildRequest()));
+
+        Assert.Equal(AttendanceErrorCodes.QrCodeInvalid, ex.Code);
+        Assert.Empty(await harness.Db.AttendanceRecords.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Scan_QrCodeAndGpsLocation_OutsideGeofence_IsRejected()
+    {
+        using var harness = CreateHarness(allowedRadiusMeters: 10m);
+        harness.LocationLookup.VerificationMode = AttendanceMethod.GpsAndQr;
+
+        var ex = await Assert.ThrowsAsync<AttendanceScanException>(() =>
+            harness.UseCase.ExecuteAsync(BuildRequest(distanceMeters: 30, accuracyMeters: 2)));
+
+        Assert.Equal(AttendanceErrorCodes.OutsideAllowedRadius, ex.Code);
+        Assert.Empty(await harness.Db.AttendanceRecords.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Scan_GpsOnlyLocationNearby_IsAcceptedWithoutQr_EvenIfAnotherLocationRequiresQr()
+    {
+        using var harness = CreateHarness();
+        harness.LocationLookup.VerificationMode = AttendanceMethod.GpsOnly;
+
+        // A second, distant location of the same center requires QR. The employee is not inside it.
+        harness.LocationLookup.AdditionalLocations.Add(new WorkLocationDetailsDto(
+            Guid.NewGuid(),
+            harness.EmployeeLookup.OrganizationId,
+            "QR Site",
+            WorkLocationLatitude + LatitudeOffsetFor(300),
+            WorkLocationLongitude,
+            5m,
+            true,
+            true,
+            5,
+            AttendanceMethod.GpsAndQr));
+
+        var request = BuildRequest(distanceMeters: 2);
+        request.QRCodeToken = null;
+
+        var response = await harness.UseCase.ExecuteAsync(request);
+
+        Assert.True(response.Success);
+        Assert.Equal("GpsOnly", response.Data!.AttendanceMethod);
+        Assert.False(response.Data.QrCodeVerified);
+        Assert.Equal(harness.LocationLookup.WorkLocationId, response.Data.WorkLocationId);
+    }
+
+    [Fact]
+    public async Task Scan_NearbyQrCodeAndGpsLocation_WithoutQr_IsRejected_EvenWhenGpsOnlyLocationIsFar()
+    {
+        using var harness = CreateHarness();
+        harness.LocationLookup.VerificationMode = AttendanceMethod.GpsAndQr;
+
+        // A GPS-only location of the same center exists, but it is far away; the employee is inside the
+        // QR-required location, so GPS alone must not be accepted.
+        harness.LocationLookup.AdditionalLocations.Add(new WorkLocationDetailsDto(
+            Guid.NewGuid(),
+            harness.EmployeeLookup.OrganizationId,
+            "Far GPS Site",
+            WorkLocationLatitude + LatitudeOffsetFor(500),
+            WorkLocationLongitude,
+            5m,
+            true,
+            false,
+            5,
+            AttendanceMethod.GpsOnly));
+
+        var request = BuildRequest(distanceMeters: 2);
+        request.QRCodeToken = null;
+
+        var ex = await Assert.ThrowsAsync<AttendanceScanException>(() => harness.UseCase.ExecuteAsync(request));
+
+        Assert.Equal(AttendanceErrorCodes.QrCodeRequired, ex.Code);
+        Assert.Empty(await harness.Db.AttendanceRecords.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Scan_QrCodeOfAnotherLocation_IsRejectedForTheSelectedLocation()
+    {
+        using var harness = CreateHarness();
+        harness.LocationLookup.VerificationMode = AttendanceMethod.GpsOnly;
+
+        // The QR token is valid, but the location it belongs to is GPS_ONLY: scanning is disabled there.
+        var ex = await Assert.ThrowsAsync<AttendanceScanException>(() => harness.UseCase.ExecuteAsync(BuildRequest()));
+
+        Assert.Equal(AttendanceErrorCodes.QrCodeNotAllowed, ex.Code);
+        Assert.Empty(await harness.Db.AttendanceRecords.ToListAsync());
     }
 }

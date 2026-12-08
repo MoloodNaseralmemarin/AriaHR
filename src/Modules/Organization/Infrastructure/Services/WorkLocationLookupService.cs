@@ -196,7 +196,8 @@ public class WorkLocationLookupService : IWorkLocationLookupService
             wl.AllowedRadiusInMeters,
             wl.IsActive,
             wl.QrCodeEnabled,
-            wl.QrRotationIntervalMinutes);
+            wl.QrRotationIntervalMinutes,
+            wl.AttendanceVerificationMode);
     }
 
     private static QrCodeValidationResultDto Failure(

@@ -10,22 +10,20 @@ namespace AriaHR.Modules.Attendance.Application.Authentication;
 
 /// <summary>
 /// Server-side attendance authentication shared by check-in, check-out and the QR scan endpoint.
-/// Order of evaluation is fixed and identical for every caller:
-/// resolve the center method → validate the GPS reading → validate the QR code (only when the center requires it)
-/// → resolve the work location → evaluate the geofence.
+/// The verification method is always the one stored on the work location that is being authenticated
+/// against - never a value sent by the client. Order of evaluation is fixed and identical for every caller:
+/// validate the GPS reading → validate the QR code (only when the location requires it) →
+/// resolve the work location → evaluate the geofence.
 /// </summary>
 public class AttendanceAuthenticationService : IAttendanceAuthenticationService
 {
-    private readonly IOrganizationLookupService _organizationLookupService;
     private readonly IWorkLocationLookupService _workLocationLookupService;
     private readonly GpsValidationOptions _gpsOptions;
 
     public AttendanceAuthenticationService(
-        IOrganizationLookupService organizationLookupService,
         IWorkLocationLookupService workLocationLookupService,
         IOptions<GpsValidationOptions> gpsOptions)
     {
-        _organizationLookupService = organizationLookupService ?? throw new ArgumentNullException(nameof(organizationLookupService));
         _workLocationLookupService = workLocationLookupService ?? throw new ArgumentNullException(nameof(workLocationLookupService));
         _gpsOptions = gpsOptions?.Value ?? new GpsValidationOptions();
     }
@@ -48,55 +46,25 @@ public class AttendanceAuthenticationService : IAttendanceAuthenticationService
 
         gps ??= new AttendanceGpsInput(null, null, null, null);
 
-        // The attendance method always comes from the employee's center. A client supplied method is never read.
-        var attendanceMethod = await _organizationLookupService.GetAttendanceMethodAsync(organizationId, cancellationToken);
-        if (attendanceMethod != AttendanceMethod.GpsOnly && attendanceMethod != AttendanceMethod.GpsAndQr)
-        {
-            // Fail closed: an unknown or legacy configuration must never be treated as "no checks required".
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.InvalidRequest,
-                "روش احراز هویت حضور برای این مرکز پیکربندی نشده است.",
-                400);
-        }
-
         DateTime now = NormalizeUtc(nowUtc);
 
-        // 1) GPS is validated first and is required by both methods.
+        // GPS is required by both supported modes, so it is validated before anything else.
         var reading = ValidateGpsReading(gps, now, requireClientTimestamp);
 
-        // 2) Then the method-specific authentication.
-        if (attendanceMethod == AttendanceMethod.GpsAndQr)
-        {
-            return await AuthenticateWithQrAsync(organizationId, reading, qrCodeToken, now, cancellationToken);
-        }
-
-        if (!string.IsNullOrWhiteSpace(qrCodeToken))
-        {
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.QrCodeNotAllowed,
-                "ثبت تردد با QR Code در این مرکز مجاز نیست.",
-                400);
-        }
-
-        return await AuthenticateWithGpsOnlyAsync(organizationId, reading, cancellationToken);
+        // A supplied QR code selects the work location; without one the location is resolved by geofence.
+        return string.IsNullOrWhiteSpace(qrCodeToken)
+            ? await AuthenticateWithGpsOnlyAsync(organizationId, reading, cancellationToken)
+            : await AuthenticateWithQrAsync(organizationId, reading, qrCodeToken!, now, cancellationToken);
     }
 
     private async Task<AttendanceAuthenticationResult> AuthenticateWithQrAsync(
         Guid organizationId,
         GpsReading reading,
-        string? qrCodeToken,
+        string qrCodeToken,
         DateTime nowUtc,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(qrCodeToken))
-        {
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.QrCodeRequired,
-                "برای ثبت تردد در این مرکز، اسکن کد QR الزامی است.",
-                400);
-        }
-
-        // QR authenticity, enabled state, mode, expiration and center ownership.
+        // QR authenticity, enabled state, mode, expiration, rotation window and center ownership.
         var qrValidation = await _workLocationLookupService.ValidateQrCodeAsync(
             qrCodeToken,
             organizationId,
@@ -169,6 +137,25 @@ public class AttendanceAuthenticationService : IAttendanceAuthenticationService
                 BuildLocationData(workLocation, reading, null));
         }
 
+        if (!AttendanceVerificationModes.IsSupported(workLocation.VerificationMode))
+        {
+            throw new AttendanceScanException(
+                AttendanceErrorCodes.InvalidRequest,
+                "روش احراز هویت حضور این محل کار پیکربندی نشده است.",
+                400);
+        }
+
+        // GPS_ONLY means QR scanning is completely disabled for this work location: a QR code is not a
+        // bypass, it is an unnecessary credential and the request is rejected.
+        if (workLocation.VerificationMode == AttendanceMethod.GpsOnly)
+        {
+            throw new AttendanceScanException(
+                AttendanceErrorCodes.QrCodeNotAllowed,
+                "ثبت تردد با QR Code در این محل کار مجاز نیست.",
+                400,
+                BuildLocationData(workLocation, reading, null));
+        }
+
         var geofence = EvaluateGeofence(reading, workLocation);
 
         if (geofence.Outcome == GeofenceOutcome.Outside)
@@ -214,24 +201,60 @@ public class AttendanceAuthenticationService : IAttendanceAuthenticationService
                 404);
         }
 
-        var accepted = candidates
-            .Where(candidate => candidate.Evaluation.Outcome != GeofenceOutcome.Outside)
+        var gpsOnlyInside = candidates
+            .Where(candidate =>
+                candidate.Location.VerificationMode == AttendanceMethod.GpsOnly &&
+                candidate.Evaluation.Outcome != GeofenceOutcome.Outside)
             .OrderBy(candidate => candidate.Evaluation.DistanceInMeters)
             .ThenBy(candidate => candidate.Location.Id)
             .FirstOrDefault();
 
-        if (accepted.Location != null)
+        if (gpsOnlyInside.Location != null)
         {
             return new AttendanceAuthenticationResult(
                 AttendanceMethod.GpsOnly,
-                accepted.Location.Id,
-                accepted.Location.Name,
-                accepted.Location.AllowedRadiusInMeters,
+                gpsOnlyInside.Location.Id,
+                gpsOnlyInside.Location.Name,
+                gpsOnlyInside.Location.AllowedRadiusInMeters,
                 QrCodeId: null,
                 IsQrVerified: false,
-                accepted.Evaluation,
+                gpsOnlyInside.Evaluation,
                 reading.AccuracyInMeters,
                 reading.LocationTimestampUtc);
+        }
+
+        // The employee is inside a location that is configured for QR_CODE_AND_GPS, so GPS alone is not
+        // sufficient there. This must be reported even though no QR code was supplied.
+        var qrRequired = candidates
+            .Where(candidate =>
+                candidate.Location.VerificationMode == AttendanceMethod.GpsAndQr &&
+                candidate.Evaluation.Outcome != GeofenceOutcome.Outside)
+            .OrderBy(candidate => candidate.Evaluation.DistanceInMeters)
+            .ThenBy(candidate => candidate.Location.Id)
+            .FirstOrDefault();
+
+        if (qrRequired.Location != null)
+        {
+            throw new AttendanceScanException(
+                AttendanceErrorCodes.QrCodeRequired,
+                "برای ثبت تردد در این محل کار، اسکن کد QR الزامی است.",
+                400,
+                BuildLocationData(qrRequired.Location, reading, qrRequired.Evaluation));
+        }
+
+        var unsupported = candidates
+            .Where(candidate =>
+                !AttendanceVerificationModes.IsSupported(candidate.Location.VerificationMode) &&
+                candidate.Evaluation.Outcome != GeofenceOutcome.Outside)
+            .FirstOrDefault();
+
+        if (unsupported.Location != null)
+        {
+            throw new AttendanceScanException(
+                AttendanceErrorCodes.InvalidRequest,
+                "روش احراز هویت حضور این محل کار پیکربندی نشده است.",
+                400,
+                BuildLocationData(unsupported.Location, reading, unsupported.Evaluation));
         }
 
         var nearest = candidates

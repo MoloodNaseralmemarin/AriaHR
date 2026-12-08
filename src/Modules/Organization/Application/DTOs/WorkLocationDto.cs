@@ -12,6 +12,12 @@ public class WorkLocationDto
     public decimal AllowedRadiusInMeters { get; set; }
     public bool IsActive { get; set; }
 
+    /// <summary>Configured attendance verification method: <c>GPS_ONLY</c> or <c>QR_CODE_AND_GPS</c>.</summary>
+    public string AttendanceVerificationMode { get; set; } = string.Empty;
+
+    /// <summary>True when the work location requires a QR code in addition to GPS.</summary>
+    public bool QrCodeRequired { get; set; }
+
     public string QrCodeMode { get; set; } = string.Empty;
     public bool QrCodeEnabled { get; set; }
     public int QrRotationIntervalMinutes { get; set; }

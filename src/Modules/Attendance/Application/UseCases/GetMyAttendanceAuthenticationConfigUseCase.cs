@@ -7,9 +7,9 @@ using Microsoft.Extensions.Options;
 namespace AriaHR.Modules.Attendance.Application.UseCases;
 
 /// <summary>
-/// Resolves the attendance method of the signed-in employee's own center so the employee page can render
-/// exactly the required authentication steps. This is a read model only; the attendance endpoints enforce
-/// the same method themselves.
+/// Resolves the attendance verification mode of the signed-in employee's work locations so the employee page can
+/// render exactly the required authentication steps. This is a read model only; the attendance endpoints
+/// re-resolve each work location's mode from the database and enforce it themselves.
 /// </summary>
 public class GetMyAttendanceAuthenticationConfigUseCase : IGetMyAttendanceAuthenticationConfigUseCase
 {
@@ -49,30 +49,48 @@ public class GetMyAttendanceAuthenticationConfigUseCase : IGetMyAttendanceAuthen
 
         Guid organizationId = employeeDetails.Value.OrganizationId;
 
-        var attendanceMethod = await _organizationLookupService.GetAttendanceMethodAsync(organizationId, cancellationToken);
-        if (attendanceMethod != AttendanceMethod.GpsOnly && attendanceMethod != AttendanceMethod.GpsAndQr)
-        {
-            throw new InvalidOperationException("روش احراز هویت حضور برای مرکز شما پیکربندی نشده است.");
-        }
-
         var workLocations = await _workLocationLookupService.GetActiveWorkLocationsForOrganizationAsync(
             organizationId,
             cancellationToken);
 
         var primaryLocation = workLocations.FirstOrDefault();
 
+        // Each work location owns its mode. Only when the center has no active location does the center-level
+        // setting remain the display fallback (attendance itself would then fail with WORK_LOCATION_NOT_FOUND).
+        AttendanceMethod mode = primaryLocation?.VerificationMode
+            ?? await _organizationLookupService.GetAttendanceMethodAsync(organizationId, cancellationToken);
+
+        if (!AttendanceVerificationModes.IsSupported(mode))
+        {
+            throw new InvalidOperationException("روش احراز هویت حضور برای مرکز شما پیکربندی نشده است.");
+        }
+
         return new AttendanceAuthenticationConfigDto
         {
             OrganizationId = organizationId,
-            AttendanceMethod = attendanceMethod,
+            AttendanceMethod = mode,
+            AttendanceVerificationMode = AttendanceVerificationModes.ToApiName(mode),
             GpsRequired = true,
-            QrCodeRequired = attendanceMethod == AttendanceMethod.GpsAndQr,
+            QrCodeRequired = mode == AttendanceMethod.GpsAndQr,
             WorkLocationId = primaryLocation?.Id,
             WorkLocationName = primaryLocation?.Name,
             Latitude = primaryLocation?.Latitude,
             Longitude = primaryLocation?.Longitude,
             AllowedRadiusInMeters = primaryLocation?.AllowedRadiusInMeters,
-            MaxGpsAccuracyInMeters = _gpsOptions.MaxGpsAccuracyInMeters
+            MaxGpsAccuracyInMeters = _gpsOptions.MaxGpsAccuracyInMeters,
+            WorkLocations = workLocations
+                .Select(location => new WorkLocationVerificationConfigDto
+                {
+                    WorkLocationId = location.Id,
+                    Name = location.Name,
+                    Latitude = location.Latitude,
+                    Longitude = location.Longitude,
+                    AllowedRadiusInMeters = location.AllowedRadiusInMeters,
+                    AttendanceVerificationMode = AttendanceVerificationModes.ToApiName(location.VerificationMode),
+                    GpsRequired = true,
+                    QrCodeRequired = location.VerificationMode == AttendanceMethod.GpsAndQr
+                })
+                .ToList()
         };
     }
 }

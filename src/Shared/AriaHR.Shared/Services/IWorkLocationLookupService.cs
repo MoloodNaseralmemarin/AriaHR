@@ -1,3 +1,5 @@
+using AriaHR.Shared.Enums;
+
 namespace AriaHR.Shared.Services;
 
 public record WorkLocationDetailsDto(
@@ -9,7 +11,8 @@ public record WorkLocationDetailsDto(
     decimal AllowedRadiusInMeters,
     bool IsActive,
     bool QrCodeEnabled,
-    int QrRotationIntervalMinutes
+    int QrRotationIntervalMinutes,
+    AttendanceMethod VerificationMode = AttendanceMethod.GpsOnly
 );
 
 public record QrCodeValidationResultDto(
