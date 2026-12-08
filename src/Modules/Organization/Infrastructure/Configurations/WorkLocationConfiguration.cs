@@ -30,6 +30,10 @@ public sealed class WorkLocationConfiguration : IEntityTypeConfiguration<WorkLoc
         builder.Property(x => x.QrCodeMode)
             .HasConversion<int>();
 
+        builder.Property(x => x.AttendanceVerificationMode)
+            .HasConversion<int>()
+            .HasDefaultValue(AriaHR.Shared.Enums.AttendanceMethod.GpsOnly);
+
         builder.HasIndex(x => x.OrganizationId);
 
         builder.HasIndex(x => x.QrCodeIdentifier)

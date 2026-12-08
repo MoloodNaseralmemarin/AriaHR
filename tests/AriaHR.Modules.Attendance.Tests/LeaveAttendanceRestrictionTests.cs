@@ -141,7 +141,6 @@ public class LeaveAttendanceRestrictionTests
         locationLookup.OrganizationId = employeeLookup.OrganizationId;
 
         return new AttendanceAuthenticationService(
-            new FakeOrganizationLookupService { Method = AttendanceMethod.GpsOnly },
             locationLookup,
             Options.Create(new GpsValidationOptions()));
     }

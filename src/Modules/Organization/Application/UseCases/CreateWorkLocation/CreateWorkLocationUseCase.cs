@@ -5,6 +5,7 @@ using AriaHR.Modules.Organization.Application.Repositories;
 using AriaHR.Modules.Organization.Application.Validators;
 using AriaHR.Modules.Organization.Domain.Entities;
 using AriaHR.Modules.Organization.Domain.Enums;
+using AriaHR.Shared.Enums;
 using Microsoft.Extensions.Options;
 
 namespace AriaHR.Modules.Organization.Application.UseCases.CreateWorkLocation;
@@ -49,6 +50,13 @@ public class CreateWorkLocationUseCase : ICreateWorkLocationUseCase
 
         int rotationInterval = WorkLocationInputValidator.ValidateRotationInterval(request.QrRotationIntervalMinutes, _options);
 
+        // The verification mode owns the QR switch: when the caller does not name a mode, the legacy
+        // QrCodeEnabled flag decides, so existing clients keep their current behaviour.
+        AttendanceMethod verificationMode = WorkLocationInputValidator.ParseVerificationMode(request.AttendanceVerificationMode)
+            ?? (request.QrCodeEnabled ? AttendanceMethod.GpsAndQr : AttendanceMethod.GpsOnly);
+
+        bool qrCodeEnabled = request.IsActive && WorkLocationInputValidator.ResolveQrCodeEnabled(verificationMode);
+
         var organizationExists = await _workLocationRepository.OrganizationExistsAsync(organizationId, cancellationToken);
         if (!organizationExists)
         {
@@ -66,11 +74,12 @@ public class CreateWorkLocationUseCase : ICreateWorkLocationUseCase
             Longitude = request.Longitude,
             AllowedRadiusInMeters = request.AllowedRadiusInMeters,
             IsActive = request.IsActive,
+            AttendanceVerificationMode = verificationMode,
             QrCodeMode = request.QrCodeMode,
             QrCodeIdentifier = GenerateIdentifier(),
-            QrCodeEnabled = request.IsActive && request.QrCodeEnabled,
+            QrCodeEnabled = qrCodeEnabled,
             QrRotationIntervalMinutes = rotationInterval,
-            QrCodeLastGeneratedAtUtc = request.IsActive && request.QrCodeEnabled ? nowUtc : null,
+            QrCodeLastGeneratedAtUtc = qrCodeEnabled ? nowUtc : null,
             CreatedAtUtc = nowUtc,
             CreatedByUserId = createdByUserId == Guid.Empty ? null : createdByUserId
         };

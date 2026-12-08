@@ -3,6 +3,8 @@ using AriaHR.Modules.Organization.Application.Options;
 using AriaHR.Modules.Organization.Application.Repositories;
 using AriaHR.Modules.Organization.Application.UseCases.CreateWorkLocation;
 using AriaHR.Modules.Organization.Application.Validators;
+using AriaHR.Modules.Organization.Domain.Entities;
+using AriaHR.Shared.Enums;
 using Microsoft.Extensions.Options;
 
 namespace AriaHR.Modules.Organization.Application.UseCases.UpdateWorkLocation;
@@ -41,6 +43,9 @@ public class UpdateWorkLocationUseCase : IUpdateWorkLocationUseCase
         WorkLocationInputValidator.ValidateCoordinates(request.Latitude, request.Longitude);
         WorkLocationInputValidator.ValidateRadius(request.AllowedRadiusInMeters, _options);
 
+        // Null means "leave the configured mode untouched"; an unsupported value is rejected.
+        AttendanceMethod? requestedMode = WorkLocationInputValidator.ParseVerificationMode(request.AttendanceVerificationMode);
+
         var workLocation = await _workLocationRepository.GetForUpdateAsync(workLocationId, cancellationToken);
         if (workLocation == null)
         {
@@ -59,10 +64,22 @@ public class UpdateWorkLocationUseCase : IUpdateWorkLocationUseCase
         workLocation.AllowedRadiusInMeters = request.AllowedRadiusInMeters;
         workLocation.IsActive = request.IsActive;
 
-        if (!request.IsActive)
+        AttendanceMethod verificationMode = requestedMode ?? workLocation.AttendanceVerificationMode;
+        workLocation.AttendanceVerificationMode = verificationMode;
+
+        bool qrCodeEnabled = request.IsActive && WorkLocationInputValidator.ResolveQrCodeEnabled(verificationMode);
+        if (qrCodeEnabled)
         {
-            workLocation.QrCodeEnabled = false;
+            if (string.IsNullOrWhiteSpace(workLocation.QrCodeIdentifier))
+            {
+                workLocation.QrCodeIdentifier = CreateWorkLocationUseCase.GenerateIdentifier();
+            }
+
+            workLocation.QrCodeLastGeneratedAtUtc ??= DateTime.UtcNow;
         }
+
+        // In GPS_ONLY mode QR scanning is completely disabled, so the flag can never contradict the mode.
+        workLocation.QrCodeEnabled = qrCodeEnabled;
 
         workLocation.UpdatedAtUtc = DateTime.UtcNow;
         workLocation.UpdatedByUserId = currentUserId == Guid.Empty ? null : currentUserId;

@@ -2,6 +2,7 @@ namespace AriaHR.Modules.Organization.Application.UseCases.CreateWorkLocation;
 
 using AriaHR.Modules.Organization.Application.DTOs;
 using AriaHR.Modules.Organization.Domain.Entities;
+using AriaHR.Shared.Enums;
 
 internal static class WorkLocationDtoMapper
 {
@@ -16,6 +17,8 @@ internal static class WorkLocationDtoMapper
             Longitude = location.Longitude,
             AllowedRadiusInMeters = location.AllowedRadiusInMeters,
             IsActive = location.IsActive,
+            AttendanceVerificationMode = AttendanceVerificationModes.ToApiName(location.AttendanceVerificationMode),
+            QrCodeRequired = location.AttendanceVerificationMode == AttendanceMethod.GpsAndQr,
             QrCodeMode = location.QrCodeMode.ToString(),
             QrCodeEnabled = location.QrCodeEnabled,
             QrRotationIntervalMinutes = location.QrRotationIntervalMinutes,

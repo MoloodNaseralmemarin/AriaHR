@@ -423,6 +423,11 @@ namespace AriaHR.Modules.Organization.Infrastructure.Migrations
                         .HasPrecision(8, 1)
                         .HasColumnType("decimal(8,1)");
 
+                    b.Property<int>("AttendanceVerificationMode")
+                        .ValueGeneratedOnAdd()
+                        .HasDefaultValue(1)
+                        .HasColumnType("int");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime2");
 
