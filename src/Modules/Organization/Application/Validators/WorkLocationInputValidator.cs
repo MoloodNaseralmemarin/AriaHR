@@ -1,4 +1,5 @@
 using AriaHR.Modules.Organization.Application.Options;
+using AriaHR.Modules.Organization.Domain.Enums;
 using AriaHR.Shared.Enums;
 
 namespace AriaHR.Modules.Organization.Application.Validators;
@@ -83,6 +84,26 @@ public static class WorkLocationInputValidator
     public static bool ResolveQrCodeEnabled(AttendanceMethod mode)
     {
         return mode == AttendanceMethod.GpsAndQr;
+    }
+
+    /// <summary>
+    /// Parses the QR mode name sent by the client. An empty value keeps the fallback; an unknown value is
+    /// rejected so a typo cannot silently change how attendance is verified.
+    /// </summary>
+    public static QrCodeMode ParseQrCodeMode(string? requestedMode, QrCodeMode fallback = QrCodeMode.Static)
+    {
+        if (string.IsNullOrWhiteSpace(requestedMode))
+        {
+            return fallback;
+        }
+
+        if (!Enum.TryParse<QrCodeMode>(requestedMode.Trim(), ignoreCase: true, out var mode) ||
+            !Enum.IsDefined(typeof(QrCodeMode), mode))
+        {
+            throw new ArgumentException("حالت کد کیوآر معتبر نمی‌باشد.");
+        }
+
+        return mode;
     }
 
     public static int ValidateRotationInterval(int? requestedMinutes, QrCodeOptions options)

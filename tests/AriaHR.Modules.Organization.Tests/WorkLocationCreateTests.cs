@@ -97,7 +97,7 @@ public class WorkLocationCreateTests
         Longitude = 51.389000m,
         AllowedRadiusInMeters = radius,
         IsActive = true,
-        QrCodeMode = QrCodeMode.Static,
+        QrCodeMode = QrCodeMode.Static.ToString(),
         QrCodeEnabled = true
     };
 

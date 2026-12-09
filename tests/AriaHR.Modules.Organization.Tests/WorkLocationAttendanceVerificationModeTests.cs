@@ -62,7 +62,7 @@ public class WorkLocationAttendanceVerificationModeTests
             Longitude = 51.389000m,
             AllowedRadiusInMeters = 10m,
             IsActive = true,
-            QrCodeMode = QrCodeMode.Static,
+            QrCodeMode = QrCodeMode.Static.ToString(),
             QrCodeEnabled = qrCodeEnabled,
             AttendanceVerificationMode = mode.HasValue ? AttendanceVerificationModes.ToApiName(mode.Value) : null
         };

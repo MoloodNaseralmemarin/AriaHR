@@ -4,6 +4,7 @@ using AriaHR.Modules.Organization.Application.Repositories;
 using AriaHR.Modules.Organization.Application.UseCases.CreateWorkLocation;
 using AriaHR.Modules.Organization.Application.Validators;
 using AriaHR.Modules.Organization.Domain.Entities;
+using AriaHR.Modules.Organization.Domain.Enums;
 using AriaHR.Shared.Enums;
 using Microsoft.Extensions.Options;
 
@@ -70,6 +71,26 @@ public class UpdateWorkLocationUseCase : IUpdateWorkLocationUseCase
         bool qrCodeEnabled = request.IsActive && WorkLocationInputValidator.ResolveQrCodeEnabled(verificationMode);
         if (qrCodeEnabled)
         {
+            // QR configuration only exists in QR_CODE_AND_GPS; the values are validated here, in the
+            // application layer, so no other layer has to duplicate the rules.
+            if (!string.IsNullOrWhiteSpace(request.QrCodeMode))
+            {
+                workLocation.QrCodeMode = WorkLocationInputValidator.ParseQrCodeMode(
+                    request.QrCodeMode,
+                    workLocation.QrCodeMode);
+            }
+
+            if (request.QrRotationIntervalMinutes.HasValue)
+            {
+                workLocation.QrRotationIntervalMinutes = WorkLocationInputValidator.ValidateRotationInterval(
+                    request.QrRotationIntervalMinutes,
+                    _options);
+            }
+            else if (workLocation.QrRotationIntervalMinutes <= 0)
+            {
+                workLocation.QrRotationIntervalMinutes = _options.ClampRotationInterval(null);
+            }
+
             if (string.IsNullOrWhiteSpace(workLocation.QrCodeIdentifier))
             {
                 workLocation.QrCodeIdentifier = CreateWorkLocationUseCase.GenerateIdentifier();

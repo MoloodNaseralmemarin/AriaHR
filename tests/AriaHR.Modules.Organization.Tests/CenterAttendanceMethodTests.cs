@@ -90,7 +90,15 @@ public class CenterAttendanceMethodTests
     }
 
     [Fact]
-    public async Task CreateOrganization_WithGpsOnly_StoresTheSelectedMethod()
+    public void CreateOrganizationRequest_HasNoAttendanceMethodProperty()
+    {
+        // The System Admin must not configure the attendance method of a center: the method is
+        // chosen per work location by the center manager.
+        Assert.Null(typeof(CreateOrganizationRequest).GetProperty("AttendanceMethod"));
+    }
+
+    [Fact]
+    public async Task CreateOrganization_DoesNotRequireOrChangeAttendanceMethod()
     {
         var (orgDb, identityDb) = GetInMemoryDbContexts();
         var useCase = new CreateOrganizationUseCase(new OrganizationManagerIdentityService(orgDb, identityDb));
@@ -103,14 +111,12 @@ public class CenterAttendanceMethodTests
             ManagerFirstName = "علی",
             ManagerLastName = "احمدی",
             ManagerMobile = "09121234567",
-            ManagerEmail = "manager@aria.test",
-            AttendanceMethod = AttendanceMethod.GpsOnly
+            ManagerEmail = "manager@aria.test"
         }, Guid.NewGuid());
 
-        Assert.Equal(AttendanceMethod.GpsOnly, result.AttendanceMethod);
-
         var stored = await orgDb.Organizations.AsNoTracking().SingleAsync(o => o.Id == result.Id);
-        Assert.Equal(AttendanceMethod.GpsOnly, stored.AttendanceMethod);
+        Assert.True(Enum.IsDefined(typeof(AttendanceMethod), stored.AttendanceMethod));
+        Assert.Equal(AttendanceMethod.GpsAndQr, stored.AttendanceMethod);
     }
 
     [Fact]
@@ -134,25 +140,17 @@ public class CenterAttendanceMethodTests
     }
 
     [Fact]
-    public async Task CreateOrganization_WithUnsupportedMethod_IsRejected()
+    public void CreateOrganization_JsonBodyWithAttendanceMethod_IsIgnoredSafely()
     {
-        var (orgDb, identityDb) = GetInMemoryDbContexts();
-        var useCase = new CreateOrganizationUseCase(new OrganizationManagerIdentityService(orgDb, identityDb));
+        const string json = "{\"name\":\"C\",\"code\":\"C-1\",\"attendanceMethod\":1}";
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() => useCase.ExecuteAsync(new CreateOrganizationRequest
-        {
-            Name = "مرکز نامعتبر",
-            Code = "BAD-01",
-            Type = OrganizationType.Clinic,
-            ManagerFirstName = "رضا",
-            ManagerLastName = "مرادی",
-            ManagerMobile = "09121234569",
-            ManagerEmail = "manager3@aria.test",
-            AttendanceMethod = (AttendanceMethod)0
-        }, Guid.NewGuid()));
+        var request = System.Text.Json.JsonSerializer.Deserialize<CreateOrganizationRequest>(
+            json,
+            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
 
-        Assert.Contains("روش احراز هویت", ex.Message);
-        Assert.Empty(orgDb.Organizations);
+        Assert.NotNull(request);
+        Assert.Equal("C", request!.Name);
+        Assert.Null(typeof(CreateOrganizationRequest).GetProperty("AttendanceMethod"));
     }
 
     [Fact]

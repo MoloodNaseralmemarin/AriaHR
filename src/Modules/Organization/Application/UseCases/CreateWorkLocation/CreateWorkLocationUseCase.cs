@@ -43,17 +43,22 @@ public class CreateWorkLocationUseCase : ICreateWorkLocationUseCase
         WorkLocationInputValidator.ValidateCoordinates(request.Latitude, request.Longitude);
         WorkLocationInputValidator.ValidateRadius(request.AllowedRadiusInMeters, _options);
 
-        if (!Enum.IsDefined(typeof(QrCodeMode), request.QrCodeMode))
-        {
-            throw new ArgumentException("حالت کد کیوآر معتبر نمی‌باشد.");
-        }
-
-        int rotationInterval = WorkLocationInputValidator.ValidateRotationInterval(request.QrRotationIntervalMinutes, _options);
-
-        // The verification mode owns the QR switch: when the caller does not name a mode, the legacy
-        // QrCodeEnabled flag decides, so existing clients keep their current behaviour.
+        // The verification mode owns the QR switch. A missing mode must never imply GPS + QR: only an explicit
+        // legacy QrCodeEnabled = true keeps the old behaviour, everything else is GPS only.
         AttendanceMethod verificationMode = WorkLocationInputValidator.ParseVerificationMode(request.AttendanceVerificationMode)
-            ?? (request.QrCodeEnabled ? AttendanceMethod.GpsAndQr : AttendanceMethod.GpsOnly);
+            ?? (request.QrCodeEnabled == true ? AttendanceMethod.GpsAndQr : AttendanceMethod.GpsOnly);
+
+        // QR settings are only validated and stored in QR_CODE_AND_GPS. In GPS_ONLY they are irrelevant,
+        // so they are neither required nor rejected.
+        QrCodeMode qrCodeMode = QrCodeMode.Static;
+        int rotationInterval = _options.ClampRotationInterval(null);
+
+        if (verificationMode == AttendanceMethod.GpsAndQr)
+        {
+            qrCodeMode = WorkLocationInputValidator.ParseQrCodeMode(request.QrCodeMode);
+
+            rotationInterval = WorkLocationInputValidator.ValidateRotationInterval(request.QrRotationIntervalMinutes, _options);
+        }
 
         bool qrCodeEnabled = request.IsActive && WorkLocationInputValidator.ResolveQrCodeEnabled(verificationMode);
 
@@ -75,7 +80,7 @@ public class CreateWorkLocationUseCase : ICreateWorkLocationUseCase
             AllowedRadiusInMeters = request.AllowedRadiusInMeters,
             IsActive = request.IsActive,
             AttendanceVerificationMode = verificationMode,
-            QrCodeMode = request.QrCodeMode,
+            QrCodeMode = qrCodeMode,
             QrCodeIdentifier = GenerateIdentifier(),
             QrCodeEnabled = qrCodeEnabled,
             QrRotationIntervalMinutes = rotationInterval,
