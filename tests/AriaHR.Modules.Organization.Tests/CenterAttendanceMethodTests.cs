@@ -265,12 +265,18 @@ public class CenterAttendanceMethodTests
     }
 
     [Fact]
-    public async Task ActivatingGpsAndQrCenter_WithoutQrConfiguration_IsRejected()
+    public async Task ActivatingCenter_WithQrRequiredWorkLocationWithoutQrConfiguration_IsRejected()
     {
         var db = GetDbContext();
-        var center = CreateCenter(AttendanceMethod.GpsAndQr);
+        var center = CreateCenter(AttendanceMethod.GpsOnly);
         center.IsActive = false;
+
+        // The legacy center-level value must not matter: the work location requires QR and cannot produce it.
+        var location = CreateWorkLocation(center.Id, qrEnabled: false);
+        location.AttendanceVerificationMode = AttendanceMethod.GpsAndQr;
+
         db.Organizations.Add(center);
+        db.WorkLocations.Add(location);
         await db.SaveChangesAsync();
 
         var useCase = new UpdateOrganizationStatusUseCase(
@@ -283,6 +289,34 @@ public class CenterAttendanceMethodTests
 
         var stored = await db.Organizations.AsNoTracking().SingleAsync(o => o.Id == center.Id);
         Assert.False(stored.IsActive);
+    }
+
+    [Fact]
+    public async Task ActivatingCenter_WhoseWorkLocationsUseGpsOnly_IsAllowed()
+    {
+        var db = GetDbContext();
+        var center = CreateCenter(AttendanceMethod.GpsAndQr);
+        center.IsActive = false;
+
+        // No active work location requires QR, so the legacy GPS + QR center value must not block activation.
+        var location = CreateWorkLocation(center.Id, qrEnabled: false);
+        location.AttendanceVerificationMode = AttendanceMethod.GpsOnly;
+
+        db.Organizations.Add(center);
+        db.WorkLocations.Add(location);
+        await db.SaveChangesAsync();
+
+        var useCase = new UpdateOrganizationStatusUseCase(
+            new OrganizationRepository(db),
+            new EmptyLoginLookup(),
+            new WorkLocationRepository(db));
+
+        var result = await useCase.ExecuteAsync(
+            center.Id,
+            new CenterStatusUpdateRequestDto { IsActive = true },
+            Guid.NewGuid());
+
+        Assert.True(result.IsActive);
     }
 
     [Fact]

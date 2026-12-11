@@ -21,6 +21,8 @@ public class AttendanceUseCaseTests
     private const double CenterLatitude = 35.6892;
     private const double CenterLongitude = 51.3890;
 
+    private static readonly Guid DefaultWorkLocationId = Guid.Parse("22222222-2222-2222-2222-222222222222");
+
     private AttendanceDbContext GetInMemoryDbContext()
     {
         var options = new DbContextOptionsBuilder<AttendanceDbContext>()
@@ -68,22 +70,11 @@ public class AttendanceUseCaseTests
         }
     }
 
-    private class TestOrganizationLookupService : IOrganizationLookupService
-    {
-        public AttendanceMethod Method { get; set; } = AttendanceMethod.GpsOnly;
-
-        public Task<string?> GetOrganizationNameByIdAsync(Guid organizationId, CancellationToken cancellationToken = default)
-            => Task.FromResult<string?>("Test Center");
-
-        public Task<AttendanceMethod> GetAttendanceMethodAsync(Guid organizationId, CancellationToken cancellationToken = default)
-            => Task.FromResult(Method);
-    }
-
     private class TestWorkLocationLookupService : IWorkLocationLookupService
     {
         public bool IsQrValid { get; set; } = true;
         public Guid? QrCodeId { get; set; } = Guid.NewGuid();
-        public Guid? WorkLocationId { get; set; } = Guid.NewGuid();
+        public Guid? WorkLocationId { get; set; } = DefaultWorkLocationId;
         public Guid OrganizationId { get; set; } = Guid.NewGuid();
         public string? QrErrorMessage { get; set; }
         public decimal AllowedRadius { get; set; } = 200m;
@@ -92,6 +83,11 @@ public class AttendanceUseCaseTests
 
         public Task<WorkLocationDetailsDto?> GetWorkLocationByIdAsync(Guid workLocationId, CancellationToken cancellationToken = default)
         {
+            if (WorkLocationId.HasValue && workLocationId != WorkLocationId.Value)
+            {
+                return Task.FromResult<WorkLocationDetailsDto?>(null);
+            }
+
             return Task.FromResult<WorkLocationDetailsDto?>(new WorkLocationDetailsDto(
                 workLocationId,
                 OrganizationId,
@@ -103,11 +99,6 @@ public class AttendanceUseCaseTests
                 VerificationMode == AttendanceMethod.GpsAndQr,
                 5,
                 VerificationMode));
-        }
-
-        public Task<WorkLocationDetailsDto?> GetWorkLocationForOrganizationAsync(Guid organizationId, CancellationToken cancellationToken = default)
-        {
-            return GetWorkLocationByIdAsync(WorkLocationId ?? Guid.NewGuid(), cancellationToken);
         }
 
         public Task<IReadOnlyList<WorkLocationDetailsDto>> GetActiveWorkLocationsForOrganizationAsync(Guid organizationId, CancellationToken cancellationToken = default)
@@ -159,6 +150,7 @@ public class AttendanceUseCaseTests
     private static CheckInRequest GpsCheckInRequest() => new()
     {
         Method = "GPS",
+        WorkLocationId = DefaultWorkLocationId,
         Latitude = CenterLatitude,
         Longitude = CenterLongitude,
         Accuracy = 10.0,
@@ -277,7 +269,7 @@ public class AttendanceUseCaseTests
         var useCase = new CheckInUseCase(repository, currentUser, empLookup, CreateAuthenticationService(locLookup));
 
         var ex = await Assert.ThrowsAsync<AttendanceScanException>(() =>
-            useCase.ExecuteAsync(new CheckInRequest { Method = "GPS" }));
+            useCase.ExecuteAsync(new CheckInRequest { Method = "GPS", WorkLocationId = DefaultWorkLocationId }));
 
         Assert.Equal(AttendanceErrorCodes.LocationUnavailable, ex.Code);
         Assert.Empty(await db.AttendanceRecords.ToListAsync());
@@ -556,7 +548,7 @@ public class AttendanceUseCaseTests
     }
 
     [Fact]
-    public async Task GetMyAttendanceAuthenticationConfig_ReflectsTheConfiguredCenterMethod()
+    public async Task GetMyAttendanceAuthenticationConfig_ReflectsTheWorkLocationMode()
     {
         using var db = GetInMemoryDbContext();
         var currentUser = new TestCurrentUserService();
@@ -566,12 +558,10 @@ public class AttendanceUseCaseTests
             OrganizationId = empLookup.OrganizationId,
             VerificationMode = AttendanceMethod.GpsAndQr
         };
-        var orgLookup = new TestOrganizationLookupService { Method = AttendanceMethod.GpsAndQr };
 
         var useCase = new GetMyAttendanceAuthenticationConfigUseCase(
             currentUser,
             empLookup,
-            orgLookup,
             locLookup,
             Options.Create(new GpsValidationOptions { MaxGpsAccuracyInMeters = 100 }));
 
