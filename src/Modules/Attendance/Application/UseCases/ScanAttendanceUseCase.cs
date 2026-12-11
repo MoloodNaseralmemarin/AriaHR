@@ -14,9 +14,10 @@ using Microsoft.Extensions.Options;
 namespace AriaHR.Modules.Attendance.Application.UseCases;
 
 /// <summary>
-/// GPS attendance registration, optionally combined with a QR scan depending on the employee's center.
-/// The employee identity comes from JWT claims; the attendance method, work location coordinates, allowed
-/// radius and shift rules are always read from the database and every validation decision is made on the server.
+/// GPS attendance registration, optionally combined with a QR scan depending on the work location the employee
+/// selected. The employee identity comes from JWT claims; the verification mode, coordinates, allowed radius and
+/// shift rules are always read from the selected work location in the database and every validation decision is
+/// made on the server. There is no center-level fallback and no automatic nearest-location selection.
 /// </summary>
 public class ScanAttendanceUseCase : IScanAttendanceUseCase
 {
@@ -134,9 +135,34 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
                 400);
         }
 
-        // GPS first, then the center-required QR code, then the geofence — all decided server-side.
+        var activeRecord = await _repository.GetActiveCheckInByEmployeeIdAsync(employeeId, cancellationToken);
+        string attendanceAction = ResolveAction(request.AttendanceAction, activeRecord != null);
+
+        if (attendanceAction == CheckInAction && activeRecord != null)
+        {
+            throw new AttendanceScanException(
+                AttendanceErrorCodes.DuplicateAttendance,
+                "برای امروز ورود فعال ثبت شده است. ابتدا خروج ثبت کنید.",
+                409);
+        }
+
+        if (attendanceAction == CheckOutAction && activeRecord == null)
+        {
+            throw new AttendanceScanException(
+                AttendanceErrorCodes.InvalidAttendanceAction,
+                "تردد ورودی فعالی برای ثبت خروج یافت نشد.",
+                400);
+        }
+
+        Guid? verificationWorkLocationId = ResolveVerificationWorkLocation(
+            request.WorkLocationId,
+            attendanceAction,
+            activeRecord);
+
+        // The selected work location decides the method; GPS, QR and the geofence are all evaluated against it.
         var authentication = await _authenticationService.AuthenticateAsync(
             organizationId,
+            verificationWorkLocationId,
             new AttendanceGpsInput(
                 request.Latitude.HasValue ? (double)request.Latitude.Value : null,
                 request.Longitude.HasValue ? (double)request.Longitude.Value : null,
@@ -157,25 +183,6 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
             authentication.Geofence.EffectiveDistanceInMeters,
             authentication.AllowedRadiusInMeters,
             authentication.Geofence.Outcome);
-
-        var activeRecord = await _repository.GetActiveCheckInByEmployeeIdAsync(employeeId, cancellationToken);
-        string attendanceAction = ResolveAction(request.AttendanceAction, activeRecord != null);
-
-        if (attendanceAction == CheckInAction && activeRecord != null)
-        {
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.DuplicateAttendance,
-                "برای امروز ورود فعال ثبت شده است. ابتدا خروج ثبت کنید.",
-                409);
-        }
-
-        if (attendanceAction == CheckOutAction && activeRecord == null)
-        {
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.InvalidAttendanceAction,
-                "تردد ورودی فعالی برای ثبت خروج یافت نشد.",
-                400);
-        }
 
         if (_leaveLookupService != null &&
             await _leaveLookupService.IsEmployeeOnApprovedLeaveAsync(employeeId, nowUtc, cancellationToken))
@@ -387,6 +394,41 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
     private static decimal ToMeters(double value)
     {
         return Math.Round((decimal)value, 1, MidpointRounding.AwayFromZero);
+    }
+
+    /// <summary>
+    /// Resolves the work location that authorizes the request. Check-out keeps the location stored on the open
+    /// record, so an open record cannot be moved to another location that has weaker verification requirements.
+    /// </summary>
+    private static Guid? ResolveVerificationWorkLocation(
+        Guid? requestedWorkLocationId,
+        string attendanceAction,
+        AttendanceRecord? activeRecord)
+    {
+        Guid? requested = requestedWorkLocationId.HasValue && requestedWorkLocationId.Value != Guid.Empty
+            ? requestedWorkLocationId.Value
+            : null;
+
+        if (attendanceAction != CheckOutAction)
+        {
+            return requested;
+        }
+
+        Guid? boundWorkLocationId = activeRecord?.WorkLocationId;
+        if (!boundWorkLocationId.HasValue || boundWorkLocationId.Value == Guid.Empty)
+        {
+            return requested;
+        }
+
+        if (requested.HasValue && requested.Value != boundWorkLocationId.Value)
+        {
+            throw new AttendanceScanException(
+                AttendanceErrorCodes.WorkLocationMismatch,
+                "ثبت خروج باید در همان محل کاری انجام شود که ورود در آن ثبت شده است.",
+                400);
+        }
+
+        return boundWorkLocationId;
     }
 
     private static string ResolveAction(string? requestedAction, bool hasActiveCheckIn)

@@ -9,11 +9,12 @@ using Microsoft.Extensions.Options;
 namespace AriaHR.Modules.Attendance.Application.Authentication;
 
 /// <summary>
-/// Server-side attendance authentication shared by check-in, check-out and the QR scan endpoint.
-/// The verification method is always the one stored on the work location that is being authenticated
-/// against - never a value sent by the client. Order of evaluation is fixed and identical for every caller:
-/// validate the GPS reading → validate the QR code (only when the location requires it) →
-/// resolve the work location → evaluate the geofence.
+/// Server-side attendance authentication shared by the attendance scan, check-in and check-out endpoints.
+/// The selected work location is the single source of truth: it is loaded by id, authorized against the
+/// employee's center, and its own verification mode, radius and coordinates decide every step. Order of
+/// evaluation is fixed and identical for every caller:
+/// resolve and authorize the selected work location → validate the GPS reading →
+/// validate the QR code (only when that location requires it) → evaluate the geofence.
 /// </summary>
 public class AttendanceAuthenticationService : IAttendanceAuthenticationService
 {
@@ -30,6 +31,7 @@ public class AttendanceAuthenticationService : IAttendanceAuthenticationService
 
     public async Task<AttendanceAuthenticationResult> AuthenticateAsync(
         Guid organizationId,
+        Guid? workLocationId,
         AttendanceGpsInput gps,
         string? qrCodeToken,
         DateTime nowUtc,
@@ -48,23 +50,139 @@ public class AttendanceAuthenticationService : IAttendanceAuthenticationService
 
         DateTime now = NormalizeUtc(nowUtc);
 
-        // GPS is required by both supported modes, so it is validated before anything else.
+        // The selected work location is resolved first: an unauthorized or inactive location is rejected
+        // before any GPS or QR work is done.
+        var workLocation = await ResolveSelectedWorkLocationAsync(organizationId, workLocationId, cancellationToken);
+
+        // GPS is mandatory in both supported modes, so it is validated before any mode specific check.
         var reading = ValidateGpsReading(gps, now, requireClientTimestamp);
 
-        // A supplied QR code selects the work location; without one the location is resolved by geofence.
-        return string.IsNullOrWhiteSpace(qrCodeToken)
-            ? await AuthenticateWithGpsOnlyAsync(organizationId, reading, cancellationToken)
-            : await AuthenticateWithQrAsync(organizationId, reading, qrCodeToken!, now, cancellationToken);
+        bool requiresQr = workLocation.VerificationMode == AttendanceMethod.GpsAndQr;
+        string? qrToken = string.IsNullOrWhiteSpace(qrCodeToken) ? null : qrCodeToken.Trim();
+        Guid? qrCodeId = null;
+
+        if (requiresQr)
+        {
+            if (qrToken == null)
+            {
+                throw new AttendanceScanException(
+                    AttendanceErrorCodes.QrCodeRequired,
+                    "برای ثبت تردد در این محل کار، اسکن کد QR الزامی است.",
+                    400,
+                    BuildLocationData(workLocation, reading.AccuracyInMeters, null));
+            }
+
+            qrCodeId = await ValidateQrForSelectedLocationAsync(
+                organizationId,
+                workLocation,
+                qrToken,
+                now,
+                reading,
+                cancellationToken);
+        }
+        else if (qrToken != null)
+        {
+            // GPS_ONLY means QR scanning is disabled for this work location: a QR code is not a bypass,
+            // it is an unnecessary credential and the request is rejected.
+            throw new AttendanceScanException(
+                AttendanceErrorCodes.QrCodeNotAllowed,
+                "ثبت تردد با QR Code در این محل کار مجاز نیست.",
+                400,
+                BuildLocationData(workLocation, reading.AccuracyInMeters, null));
+        }
+
+        var geofence = EvaluateGeofence(reading, workLocation);
+
+        if (geofence.Outcome == GeofenceOutcome.Outside)
+        {
+            throw new AttendanceScanException(
+                AttendanceErrorCodes.OutsideAllowedRadius,
+                "شما خارج از محدوده مجاز محل کار هستید.",
+                400,
+                BuildLocationData(workLocation, reading.AccuracyInMeters, geofence));
+        }
+
+        return new AttendanceAuthenticationResult(
+            requiresQr ? AttendanceMethod.GpsAndQr : AttendanceMethod.GpsOnly,
+            workLocation.Id,
+            workLocation.Name,
+            workLocation.AllowedRadiusInMeters,
+            qrCodeId,
+            IsQrVerified: requiresQr,
+            geofence,
+            reading.AccuracyInMeters,
+            reading.LocationTimestampUtc);
     }
 
-    private async Task<AttendanceAuthenticationResult> AuthenticateWithQrAsync(
+    private async Task<WorkLocationDetailsDto> ResolveSelectedWorkLocationAsync(
         Guid organizationId,
-        GpsReading reading,
-        string qrCodeToken,
-        DateTime nowUtc,
+        Guid? workLocationId,
         CancellationToken cancellationToken)
     {
-        // QR authenticity, enabled state, mode, expiration, rotation window and center ownership.
+        if (!workLocationId.HasValue || workLocationId.Value == Guid.Empty)
+        {
+            throw new AttendanceScanException(
+                AttendanceErrorCodes.WorkLocationRequired,
+                "انتخاب محل کار برای ثبت تردد الزامی است.",
+                400);
+        }
+
+        var workLocation = await _workLocationLookupService.GetWorkLocationByIdAsync(
+            workLocationId.Value,
+            cancellationToken);
+
+        if (workLocation == null)
+        {
+            throw new AttendanceScanException(
+                AttendanceErrorCodes.WorkLocationNotFound,
+                "محل کار انتخاب شده یافت نشد.",
+                404);
+        }
+
+        // The employee may only use work locations of the center the employee belongs to. This check is the
+        // only authorization rule the current domain model supports: an employee is bound to a center, not to
+        // an individual work location.
+        if (workLocation.OrganizationId != organizationId)
+        {
+            throw new AttendanceScanException(
+                AttendanceErrorCodes.WorkLocationAccessDenied,
+                "شما مجاز به ثبت تردد در این محل کار نیستید.",
+                403);
+        }
+
+        if (!workLocation.IsActive)
+        {
+            throw new AttendanceScanException(
+                AttendanceErrorCodes.WorkLocationInactive,
+                "محل کار انتخاب شده غیرفعال است.",
+                400,
+                BuildLocationData(workLocation, null, null));
+        }
+
+        if (!AttendanceVerificationModes.IsSupported(workLocation.VerificationMode))
+        {
+            throw new AttendanceScanException(
+                AttendanceErrorCodes.AttendanceMethodInvalid,
+                "روش احراز هویت حضور این محل کار پیکربندی نشده است.",
+                400,
+                BuildLocationData(workLocation, null, null));
+        }
+
+        return workLocation;
+    }
+
+    /// <summary>
+    /// Validates a QR token and binds it to the selected work location. A token that is valid but issued for
+    /// another location is rejected, so a QR code can never unlock a different site than the one selected.
+    /// </summary>
+    private async Task<Guid?> ValidateQrForSelectedLocationAsync(
+        Guid organizationId,
+        WorkLocationDetailsDto workLocation,
+        string qrCodeToken,
+        DateTime nowUtc,
+        GpsReading reading,
+        CancellationToken cancellationToken)
+    {
         var qrValidation = await _workLocationLookupService.ValidateQrCodeAsync(
             qrCodeToken,
             organizationId,
@@ -87,7 +205,8 @@ public class AttendanceAuthenticationService : IAttendanceAuthenticationService
             throw new AttendanceScanException(
                 code,
                 qrValidation.ErrorMessage ?? "کد کیوآر معتبر نمی‌باشد.",
-                status);
+                status,
+                BuildLocationData(workLocation, reading.AccuracyInMeters, null));
         }
 
         if (!qrValidation.WorkLocationId.HasValue || qrValidation.WorkLocationId.Value == Guid.Empty)
@@ -95,7 +214,17 @@ public class AttendanceAuthenticationService : IAttendanceAuthenticationService
             throw new AttendanceScanException(
                 AttendanceErrorCodes.WorkLocationNotFound,
                 "محل کار مرتبط با کد کیوآر یافت نشد.",
-                404);
+                404,
+                BuildLocationData(workLocation, reading.AccuracyInMeters, null));
+        }
+
+        if (qrValidation.WorkLocationId.Value != workLocation.Id)
+        {
+            throw new AttendanceScanException(
+                AttendanceErrorCodes.QrCodeLocationMismatch,
+                "کد کیوآر متعلق به محل کار انتخاب شده نیست.",
+                400,
+                BuildLocationData(workLocation, reading.AccuracyInMeters, null));
         }
 
         if (qrValidation.OrganizationId.HasValue &&
@@ -105,168 +234,11 @@ public class AttendanceAuthenticationService : IAttendanceAuthenticationService
             throw new AttendanceScanException(
                 AttendanceErrorCodes.EmployeeNotAuthorized,
                 "کد کیوآر متعلق به مرکز دیگری است.",
-                403);
+                403,
+                BuildLocationData(workLocation, reading.AccuracyInMeters, null));
         }
 
-        var workLocation = await _workLocationLookupService.GetWorkLocationByIdAsync(
-            qrValidation.WorkLocationId.Value,
-            cancellationToken);
-
-        if (workLocation == null)
-        {
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.WorkLocationNotFound,
-                "محل کار مرتبط با کد کیوآر یافت نشد.",
-                404);
-        }
-
-        if (workLocation.OrganizationId != organizationId)
-        {
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.EmployeeNotAuthorized,
-                "شما مجاز به ثبت تردد در این محل کار نیستید.",
-                403);
-        }
-
-        if (!workLocation.IsActive)
-        {
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.WorkLocationInactive,
-                "محل کار مورد نظر غیرفعال است.",
-                400,
-                BuildLocationData(workLocation, reading, null));
-        }
-
-        if (!AttendanceVerificationModes.IsSupported(workLocation.VerificationMode))
-        {
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.InvalidRequest,
-                "روش احراز هویت حضور این محل کار پیکربندی نشده است.",
-                400);
-        }
-
-        // GPS_ONLY means QR scanning is completely disabled for this work location: a QR code is not a
-        // bypass, it is an unnecessary credential and the request is rejected.
-        if (workLocation.VerificationMode == AttendanceMethod.GpsOnly)
-        {
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.QrCodeNotAllowed,
-                "ثبت تردد با QR Code در این محل کار مجاز نیست.",
-                400,
-                BuildLocationData(workLocation, reading, null));
-        }
-
-        var geofence = EvaluateGeofence(reading, workLocation);
-
-        if (geofence.Outcome == GeofenceOutcome.Outside)
-        {
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.OutsideAllowedRadius,
-                "شما خارج از محدوده مجاز محل کار هستید.",
-                400,
-                BuildLocationData(workLocation, reading, geofence));
-        }
-
-        return new AttendanceAuthenticationResult(
-            AttendanceMethod.GpsAndQr,
-            workLocation.Id,
-            workLocation.Name,
-            workLocation.AllowedRadiusInMeters,
-            qrValidation.QRCodeId,
-            IsQrVerified: true,
-            geofence,
-            reading.AccuracyInMeters,
-            reading.LocationTimestampUtc);
-    }
-
-    private async Task<AttendanceAuthenticationResult> AuthenticateWithGpsOnlyAsync(
-        Guid organizationId,
-        GpsReading reading,
-        CancellationToken cancellationToken)
-    {
-        var locations = await _workLocationLookupService.GetActiveWorkLocationsForOrganizationAsync(
-            organizationId,
-            cancellationToken);
-
-        var candidates = locations
-            .Where(location => location.OrganizationId == organizationId)
-            .Select(location => (Location: location, Evaluation: EvaluateGeofence(reading, location)))
-            .ToList();
-
-        if (candidates.Count == 0)
-        {
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.WorkLocationNotFound,
-                "محل کار فعالی برای این مرکز ثبت نشده است.",
-                404);
-        }
-
-        var gpsOnlyInside = candidates
-            .Where(candidate =>
-                candidate.Location.VerificationMode == AttendanceMethod.GpsOnly &&
-                candidate.Evaluation.Outcome != GeofenceOutcome.Outside)
-            .OrderBy(candidate => candidate.Evaluation.DistanceInMeters)
-            .ThenBy(candidate => candidate.Location.Id)
-            .FirstOrDefault();
-
-        if (gpsOnlyInside.Location != null)
-        {
-            return new AttendanceAuthenticationResult(
-                AttendanceMethod.GpsOnly,
-                gpsOnlyInside.Location.Id,
-                gpsOnlyInside.Location.Name,
-                gpsOnlyInside.Location.AllowedRadiusInMeters,
-                QrCodeId: null,
-                IsQrVerified: false,
-                gpsOnlyInside.Evaluation,
-                reading.AccuracyInMeters,
-                reading.LocationTimestampUtc);
-        }
-
-        // The employee is inside a location that is configured for QR_CODE_AND_GPS, so GPS alone is not
-        // sufficient there. This must be reported even though no QR code was supplied.
-        var qrRequired = candidates
-            .Where(candidate =>
-                candidate.Location.VerificationMode == AttendanceMethod.GpsAndQr &&
-                candidate.Evaluation.Outcome != GeofenceOutcome.Outside)
-            .OrderBy(candidate => candidate.Evaluation.DistanceInMeters)
-            .ThenBy(candidate => candidate.Location.Id)
-            .FirstOrDefault();
-
-        if (qrRequired.Location != null)
-        {
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.QrCodeRequired,
-                "برای ثبت تردد در این محل کار، اسکن کد QR الزامی است.",
-                400,
-                BuildLocationData(qrRequired.Location, reading, qrRequired.Evaluation));
-        }
-
-        var unsupported = candidates
-            .Where(candidate =>
-                !AttendanceVerificationModes.IsSupported(candidate.Location.VerificationMode) &&
-                candidate.Evaluation.Outcome != GeofenceOutcome.Outside)
-            .FirstOrDefault();
-
-        if (unsupported.Location != null)
-        {
-            throw new AttendanceScanException(
-                AttendanceErrorCodes.InvalidRequest,
-                "روش احراز هویت حضور این محل کار پیکربندی نشده است.",
-                400,
-                BuildLocationData(unsupported.Location, reading, unsupported.Evaluation));
-        }
-
-        var nearest = candidates
-            .OrderBy(candidate => candidate.Evaluation.EffectiveDistanceInMeters)
-            .ThenBy(candidate => candidate.Location.Id)
-            .First();
-
-        throw new AttendanceScanException(
-            AttendanceErrorCodes.OutsideAllowedRadius,
-            "شما خارج از محدوده مجاز محل کار هستید.",
-            400,
-            BuildLocationData(nearest.Location, reading, nearest.Evaluation));
+        return qrValidation.QRCodeId;
     }
 
     private GpsReading ValidateGpsReading(
@@ -374,7 +346,7 @@ public class AttendanceAuthenticationService : IAttendanceAuthenticationService
 
     private static AttendanceScanData BuildLocationData(
         WorkLocationDetailsDto workLocation,
-        GpsReading reading,
+        double? gpsAccuracyInMeters,
         GeofenceEvaluation? geofence)
     {
         return new AttendanceScanData
@@ -383,7 +355,7 @@ public class AttendanceAuthenticationService : IAttendanceAuthenticationService
             WorkLocationName = workLocation.Name,
             AllowedRadiusInMeters = workLocation.AllowedRadiusInMeters,
             DistanceInMeters = geofence.HasValue ? ToMeters(geofence.Value.DistanceInMeters) : null,
-            GpsAccuracyInMeters = reading.AccuracyInMeters,
+            GpsAccuracyInMeters = gpsAccuracyInMeters,
             EffectiveDistanceMeters = geofence.HasValue ? ToMeters(geofence.Value.EffectiveDistanceInMeters) : null,
             UncertaintyCreditMeters = geofence?.UncertaintyCreditMeters,
             GeofenceOutcome = geofence?.Outcome.ToString()

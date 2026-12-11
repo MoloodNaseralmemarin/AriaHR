@@ -9,7 +9,9 @@ namespace AriaHR.Modules.Attendance.Application.UseCases;
 
 /// <summary>
 /// Check-out. Authentication is delegated to <see cref="IAttendanceAuthenticationService"/>, so check-out can
-/// never be used to bypass the GPS or QR rules that apply to check-in for the employee's center.
+/// never be used to bypass the GPS or QR rules that apply to check-in. The verification location is the work
+/// location stored on the open attendance record, so an open record always keeps the requirements of the site
+/// where it was created.
 /// </summary>
 public class CheckOutUseCase : ICheckOutUseCase
 {
@@ -70,9 +72,10 @@ public class CheckOutUseCase : ICheckOutUseCase
             throw new InvalidOperationException("تردد ورودی فعال برای خروج یافت نشد.");
         }
 
-        // Identical authentication requirements as check-in.
+        // Identical authentication requirements as check-in, bound to the work location of the open record.
         var authentication = await _authenticationService.AuthenticateAsync(
             organizationId,
+            ResolveVerificationWorkLocation(request.WorkLocationId, activeRecord.WorkLocationId),
             new AttendanceGpsInput(request.Latitude, request.Longitude, request.Accuracy, request.LocationTimestampUtc),
             request.QRCodeToken,
             nowUtc,
@@ -118,5 +121,31 @@ public class CheckOutUseCase : ICheckOutUseCase
         string? fullName = names.TryGetValue(employeeId, out var nameTuple) ? nameTuple.FullName : null;
 
         return CheckInUseCase.MapToDto(activeRecord, fullName);
+    }
+
+    /// <summary>
+    /// The open record's work location always wins. A request that names a different location is rejected instead
+    /// of silently switching sites, because the other location could have weaker verification requirements.
+    /// </summary>
+    private static Guid? ResolveVerificationWorkLocation(Guid? requestedWorkLocationId, Guid? boundWorkLocationId)
+    {
+        Guid? requested = requestedWorkLocationId.HasValue && requestedWorkLocationId.Value != Guid.Empty
+            ? requestedWorkLocationId.Value
+            : null;
+
+        if (!boundWorkLocationId.HasValue || boundWorkLocationId.Value == Guid.Empty)
+        {
+            return requested;
+        }
+
+        if (requested.HasValue && requested.Value != boundWorkLocationId.Value)
+        {
+            throw new AttendanceScanException(
+                AttendanceErrorCodes.WorkLocationMismatch,
+                "ثبت خروج باید در همان محل کاری انجام شود که ورود در آن ثبت شده است.",
+                400);
+        }
+
+        return boundWorkLocationId;
     }
 }

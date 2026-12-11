@@ -10,8 +10,8 @@ namespace AriaHR.Modules.Attendance.Application.UseCases;
 
 /// <summary>
 /// Check-in. Authentication is delegated to <see cref="IAttendanceAuthenticationService"/>, so this endpoint
-/// applies exactly the same rules as <see cref="ScanAttendanceUseCase"/>: the attendance method of the
-/// employee's center decides whether a QR code is required, and GPS is always validated server-side.
+/// applies exactly the same rules as <see cref="ScanAttendanceUseCase"/>: the verification mode of the work
+/// location the employee selected decides whether a QR code is required, and GPS is always validated server-side.
 /// </summary>
 public class CheckInUseCase : ICheckInUseCase
 {
@@ -74,6 +74,7 @@ public class CheckInUseCase : ICheckInUseCase
 
         var authentication = await _authenticationService.AuthenticateAsync(
             organizationId,
+            request.WorkLocationId,
             new AttendanceGpsInput(request.Latitude, request.Longitude, request.Accuracy, request.LocationTimestampUtc),
             request.QRCodeToken,
             nowUtc,

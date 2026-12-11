@@ -46,6 +46,7 @@ public static class DependencyInjection
         services.AddScoped<IUpdateAttendanceStatusUseCase, UpdateAttendanceStatusUseCase>();
         services.AddScoped<IScanAttendanceUseCase, ScanAttendanceUseCase>();
         services.AddScoped<IGetMyAttendanceAuthenticationConfigUseCase, GetMyAttendanceAuthenticationConfigUseCase>();
+        services.AddScoped<IGetMyWorkLocationsUseCase, GetMyWorkLocationsUseCase>();
 
         return services;
     }

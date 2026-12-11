@@ -5,7 +5,19 @@ namespace AriaHR.Modules.Attendance.Application.DTOs;
 /// </summary>
 public class ScanAttendanceRequest
 {
+    /// <summary>
+    /// Selected work location. Required. The server loads it, checks that it is active and belongs to the
+    /// employee's own center, and then applies that location's own verification mode and geofence.
+    /// The frontend value never authorizes anything by itself.
+    /// </summary>
+    public Guid? WorkLocationId { get; set; }
+
+    /// <summary>
+    /// QR token. Required when the selected work location uses <c>QR_CODE_AND_GPS</c> and rejected when it uses
+    /// <c>GPS_ONLY</c>. The token must belong to the selected work location.
+    /// </summary>
     public string? QRCodeToken { get; set; }
+
     public decimal? Latitude { get; set; }
     public decimal? Longitude { get; set; }
     public double? GpsAccuracyInMeters { get; set; }

@@ -1,6 +1,9 @@
+using AriaHR.Modules.Attendance.Application;
+using AriaHR.Modules.Attendance.Application.Exceptions;
 using AriaHR.Modules.Attendance.Application.Repositories;
 using AriaHR.Modules.Attendance.Domain.Entities;
 using AriaHR.Modules.Attendance.Infrastructure.Persistence;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace AriaHR.Modules.Attendance.Infrastructure.Repositories;
@@ -117,6 +120,28 @@ public class AttendanceRecordRepository : IAttendanceRecordRepository
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken = default)
     {
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (IsUniqueConstraintViolation(ex))
+        {
+            // The filtered unique indexes guarantee one open check-in per employee and one record per
+            // idempotency key. A concurrent request that lost the race is reported as a duplicate instead of
+            // surfacing a database error.
+            throw new AttendanceScanException(
+                AttendanceErrorCodes.DuplicateAttendance,
+                "این تردد هم‌زمان با درخواست دیگری ثبت شده است. لطفاً وضعیت تردد خود را بررسی کنید.",
+                409);
+        }
+    }
+
+    private static bool IsUniqueConstraintViolation(DbUpdateException exception)
+    {
+        const int DuplicateKey = 2601;
+        const int UniqueConstraint = 2627;
+
+        return exception.InnerException is SqlException sqlException &&
+               (sqlException.Number == DuplicateKey || sqlException.Number == UniqueConstraint);
     }
 }

@@ -31,8 +31,10 @@ public class Organization : BaseEntity
     public OrganizationType OrganizationType { get; set; }
 
     /// <summary>
-    /// Center-level attendance method selected by the Center Manager.
-    /// Defaults to GPS + QR so centers created before the setting existed keep their current behaviour.
+    /// Legacy center-level attendance method. Retained for backward compatibility of the center settings API
+    /// and for reporting; it is <b>never</b> consulted when attendance is registered. The verification mode is
+    /// configured per <see cref="WorkLocation.AttendanceVerificationMode"/>, which is the single source of truth.
+    /// Defaults to GPS + QR so historical rows keep their value.
     /// </summary>
     public AttendanceMethod AttendanceMethod { get; set; } = AttendanceMethod.GpsAndQr;
     public OrganizationType Type { get => OrganizationType; set => OrganizationType = value; }

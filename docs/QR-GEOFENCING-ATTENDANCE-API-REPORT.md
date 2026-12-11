@@ -1,5 +1,11 @@
 # AriaHR — Work Location, QR Code, GPS Geofencing & Attendance Backend Report
 
+> **Update 2026-12-11:** attendance verification is now configured and enforced per **selected work location**
+> only. Center-level attendance method fallback and automatic nearest-location selection were removed, and the
+> attendance request contract now requires `workLocationId`. See
+> [ATTENDANCE-WORK-LOCATION-VERIFICATION.md](./ATTENDANCE-WORK-LOCATION-VERIFICATION.md) for the current
+> architecture, request contract and error codes.
+
 **Status:** Backend complete and building; ready for the separate Angular phase.
 **Date:** 2026-11-15
 **Branch:** work performed on the current `main`-derived working branch, backend only. No Angular file was created or modified.

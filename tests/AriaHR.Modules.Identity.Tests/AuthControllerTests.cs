@@ -43,11 +43,6 @@ public class FakeOrganizationLookupService : AriaHR.Shared.Services.IOrganizatio
         _organizations.TryGetValue(organizationId, out var name);
         return Task.FromResult(name);
     }
-
-    public Task<AriaHR.Shared.Enums.AttendanceMethod> GetAttendanceMethodAsync(Guid organizationId, CancellationToken cancellationToken = default)
-    {
-        return Task.FromResult(AriaHR.Shared.Enums.AttendanceMethod.GpsAndQr);
-    }
 }
 
 public class AuthControllerTests

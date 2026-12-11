@@ -2,7 +2,6 @@ using AriaHR.Modules.Organization.Application.DTOs;
 using AriaHR.Modules.Organization.Application.Helpers;
 using AriaHR.Modules.Organization.Application.Repositories;
 using AriaHR.Modules.Organization.Application.Services;
-using AriaHR.Shared.Enums;
 
 namespace AriaHR.Modules.Organization.Application.UseCases.UpdateOrganizationStatus;
 
@@ -64,11 +63,10 @@ public class UpdateOrganizationStatusUseCase : IUpdateOrganizationStatusUseCase
             throw new KeyNotFoundException("مرکز مورد نظر یافت نشد.");
         }
 
-        // A center configured for GPS + QR cannot be activated while no active work location can produce a
-        // valid QR code, otherwise employees would be locked out of attendance registration.
-        if (request.IsActive &&
-            !organization.IsActive &&
-            organization.AttendanceMethod == AttendanceMethod.GpsAndQr)
+        // Attendance verification is configured per work location, so activation is checked against the work
+        // locations only: every active location that requires QR_CODE_AND_GPS must be able to produce a valid
+        // QR code, otherwise its employees would be locked out of attendance registration.
+        if (request.IsActive && !organization.IsActive)
         {
             await EnsureQrConfigurationAsync(organization.Id, cancellationToken);
         }
@@ -115,6 +113,6 @@ public class UpdateOrganizationStatusUseCase : IUpdateOrganizationStatusUseCase
     private async Task EnsureQrConfigurationAsync(Guid organizationId, CancellationToken cancellationToken)
     {
         var workLocations = await _workLocationRepository.GetByOrganizationIdAsync(organizationId, cancellationToken);
-        CenterAttendanceMethodRules.EnsureQrConfigurationIsReady(workLocations);
+        CenterAttendanceMethodRules.EnsureWorkLocationQrConfigurationIsReady(workLocations);
     }
 }

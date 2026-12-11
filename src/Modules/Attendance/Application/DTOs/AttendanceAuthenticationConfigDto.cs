@@ -3,17 +3,17 @@ using AriaHR.Shared.Enums;
 namespace AriaHR.Modules.Attendance.Application.DTOs;
 
 /// <summary>
-/// Attendance authentication configuration of the signed-in employee's own center.
+/// Attendance verification configuration of the signed-in employee's work locations.
 /// The frontend uses it to show only the required authentication steps; every rule is re-enforced on the server,
-/// so hiding or altering UI controls has no security effect.
+/// so hiding or altering UI controls has no security effect. The mode is read from the work locations only.
 /// </summary>
 public class AttendanceAuthenticationConfigDto
 {
     public Guid OrganizationId { get; set; }
 
     /// <summary>
-    /// Verification mode of the primary work location (or of the center when it has no active location).
-    /// Display metadata only; each work location's own mode governs the server-side enforcement.
+    /// Verification mode of the first active work location, for convenience only. Each work location's own mode
+    /// governs the server-side enforcement of the location the employee selects.
     /// </summary>
     public AttendanceMethod AttendanceMethod { get; set; }
 
@@ -23,12 +23,13 @@ public class AttendanceAuthenticationConfigDto
     /// <summary>Always true: both supported methods require a validated GPS fix.</summary>
     public bool GpsRequired { get; set; } = true;
 
-    /// <summary>True when the center is configured with <c>GPS_AND_QR</c> (camera and QR scan required).</summary>
+    /// <summary>True when the first active work location uses <c>QR_CODE_AND_GPS</c> (camera and QR scan required).</summary>
     public bool QrCodeRequired { get; set; }
 
     /// <summary>
-    /// Primary work location of the center, used for informative distance feedback before submitting.
-    /// It is display metadata only; the authoritative geofence decision is always made server-side.
+    /// First active work location, used for informative distance feedback before submitting.
+    /// It is display metadata only; the authoritative geofence decision is always made server-side against the
+    /// location the employee selects.
     /// </summary>
     public Guid? WorkLocationId { get; set; }
 

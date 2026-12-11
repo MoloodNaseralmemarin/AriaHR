@@ -57,17 +57,6 @@ public class LeaveAttendanceRestrictionTests
         }
     }
 
-    private class FakeOrganizationLookupService : IOrganizationLookupService
-    {
-        public AttendanceMethod Method { get; set; } = AttendanceMethod.GpsOnly;
-
-        public Task<string?> GetOrganizationNameByIdAsync(Guid organizationId, CancellationToken cancellationToken = default)
-            => Task.FromResult<string?>("Test Center");
-
-        public Task<AttendanceMethod> GetAttendanceMethodAsync(Guid organizationId, CancellationToken cancellationToken = default)
-            => Task.FromResult(Method);
-    }
-
     private class FakeWorkLocationLookupService : IWorkLocationLookupService
     {
         public Guid OrganizationId { get; set; } = Guid.NewGuid();
@@ -83,9 +72,6 @@ public class LeaveAttendanceRestrictionTests
                 true,
                 true,
                 5));
-
-        public Task<WorkLocationDetailsDto?> GetWorkLocationForOrganizationAsync(Guid organizationId, CancellationToken cancellationToken = default)
-            => GetWorkLocationByIdAsync(Guid.NewGuid(), cancellationToken);
 
         public Task<IReadOnlyList<WorkLocationDetailsDto>> GetActiveWorkLocationsForOrganizationAsync(Guid organizationId, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<WorkLocationDetailsDto>>(new List<WorkLocationDetailsDto>
@@ -145,9 +131,12 @@ public class LeaveAttendanceRestrictionTests
             Options.Create(new GpsValidationOptions()));
     }
 
+    private static readonly Guid DefaultWorkLocationId = Guid.Parse("33333333-3333-3333-3333-333333333333");
+
     private static CheckInRequest GpsCheckInRequest() => new()
     {
         Method = "GPS",
+        WorkLocationId = DefaultWorkLocationId,
         Latitude = CenterLatitude,
         Longitude = CenterLongitude,
         Accuracy = 10

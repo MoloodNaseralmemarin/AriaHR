@@ -1,5 +1,5 @@
-using AriaHR.Modules.Attendance.Application.DTOs;
 using AriaHR.Modules.Attendance.Application.Options;
+using AriaHR.Modules.Attendance.Application.DTOs;
 using AriaHR.Shared.Enums;
 using AriaHR.Shared.Services;
 using Microsoft.Extensions.Options;
@@ -9,26 +9,24 @@ namespace AriaHR.Modules.Attendance.Application.UseCases;
 /// <summary>
 /// Resolves the attendance verification mode of the signed-in employee's work locations so the employee page can
 /// render exactly the required authentication steps. This is a read model only; the attendance endpoints
-/// re-resolve each work location's mode from the database and enforce it themselves.
+/// re-resolve the selected work location's mode from the database and enforce it themselves.
+/// The mode is taken from the work locations only. There is no center-level fallback.
 /// </summary>
 public class GetMyAttendanceAuthenticationConfigUseCase : IGetMyAttendanceAuthenticationConfigUseCase
 {
     private readonly ICurrentUserService _currentUserService;
     private readonly IEmployeeLookupService _employeeLookupService;
-    private readonly IOrganizationLookupService _organizationLookupService;
     private readonly IWorkLocationLookupService _workLocationLookupService;
     private readonly GpsValidationOptions _gpsOptions;
 
     public GetMyAttendanceAuthenticationConfigUseCase(
         ICurrentUserService currentUserService,
         IEmployeeLookupService employeeLookupService,
-        IOrganizationLookupService organizationLookupService,
         IWorkLocationLookupService workLocationLookupService,
         IOptions<GpsValidationOptions> gpsOptions)
     {
         _currentUserService = currentUserService ?? throw new ArgumentNullException(nameof(currentUserService));
         _employeeLookupService = employeeLookupService ?? throw new ArgumentNullException(nameof(employeeLookupService));
-        _organizationLookupService = organizationLookupService ?? throw new ArgumentNullException(nameof(organizationLookupService));
         _workLocationLookupService = workLocationLookupService ?? throw new ArgumentNullException(nameof(workLocationLookupService));
         _gpsOptions = gpsOptions?.Value ?? new GpsValidationOptions();
     }
@@ -53,16 +51,20 @@ public class GetMyAttendanceAuthenticationConfigUseCase : IGetMyAttendanceAuthen
             organizationId,
             cancellationToken);
 
+        // Every location owns its mode, so the display mode comes from the first active location only as a
+        // convenience value. Attendance itself is always authorized against the explicitly selected location.
         var primaryLocation = workLocations.FirstOrDefault();
 
-        // Each work location owns its mode. Only when the center has no active location does the center-level
-        // setting remain the display fallback (attendance itself would then fail with WORK_LOCATION_NOT_FOUND).
-        AttendanceMethod mode = primaryLocation?.VerificationMode
-            ?? await _organizationLookupService.GetAttendanceMethodAsync(organizationId, cancellationToken);
+        if (primaryLocation == null)
+        {
+            throw new InvalidOperationException("برای مرکز شما هیچ محل کار فعالی ثبت نشده است.");
+        }
+
+        AttendanceMethod mode = primaryLocation.VerificationMode;
 
         if (!AttendanceVerificationModes.IsSupported(mode))
         {
-            throw new InvalidOperationException("روش احراز هویت حضور برای مرکز شما پیکربندی نشده است.");
+            throw new InvalidOperationException("روش احراز هویت حضور برای محل کارهای مرکز شما پیکربندی نشده است.");
         }
 
         return new AttendanceAuthenticationConfigDto
@@ -72,11 +74,11 @@ public class GetMyAttendanceAuthenticationConfigUseCase : IGetMyAttendanceAuthen
             AttendanceVerificationMode = AttendanceVerificationModes.ToApiName(mode),
             GpsRequired = true,
             QrCodeRequired = mode == AttendanceMethod.GpsAndQr,
-            WorkLocationId = primaryLocation?.Id,
-            WorkLocationName = primaryLocation?.Name,
-            Latitude = primaryLocation?.Latitude,
-            Longitude = primaryLocation?.Longitude,
-            AllowedRadiusInMeters = primaryLocation?.AllowedRadiusInMeters,
+            WorkLocationId = primaryLocation.Id,
+            WorkLocationName = primaryLocation.Name,
+            Latitude = primaryLocation.Latitude,
+            Longitude = primaryLocation.Longitude,
+            AllowedRadiusInMeters = primaryLocation.AllowedRadiusInMeters,
             MaxGpsAccuracyInMeters = _gpsOptions.MaxGpsAccuracyInMeters,
             WorkLocations = workLocations
                 .Select(location => new WorkLocationVerificationConfigDto
