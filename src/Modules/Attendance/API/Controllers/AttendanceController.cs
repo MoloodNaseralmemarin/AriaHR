@@ -21,6 +21,7 @@ public class AttendanceController : ControllerBase
     private readonly IUpdateAttendanceStatusUseCase _updateAttendanceStatusUseCase;
     private readonly IScanAttendanceUseCase _scanAttendanceUseCase;
     private readonly IGetMyAttendanceAuthenticationConfigUseCase? _getMyAttendanceAuthenticationConfigUseCase;
+    private readonly IGetMyWorkLocationsUseCase? _getMyWorkLocationsUseCase;
 
     public AttendanceController(
         ICheckInUseCase checkInUseCase,
@@ -30,7 +31,8 @@ public class AttendanceController : ControllerBase
         IGetOrganizationAttendanceUseCase getOrganizationAttendanceUseCase,
         IUpdateAttendanceStatusUseCase updateAttendanceStatusUseCase,
         IScanAttendanceUseCase scanAttendanceUseCase,
-        IGetMyAttendanceAuthenticationConfigUseCase? getMyAttendanceAuthenticationConfigUseCase = null)
+        IGetMyAttendanceAuthenticationConfigUseCase? getMyAttendanceAuthenticationConfigUseCase = null,
+        IGetMyWorkLocationsUseCase? getMyWorkLocationsUseCase = null)
     {
         _checkInUseCase = checkInUseCase ?? throw new ArgumentNullException(nameof(checkInUseCase));
         _checkOutUseCase = checkOutUseCase ?? throw new ArgumentNullException(nameof(checkOutUseCase));
@@ -40,6 +42,49 @@ public class AttendanceController : ControllerBase
         _updateAttendanceStatusUseCase = updateAttendanceStatusUseCase ?? throw new ArgumentNullException(nameof(updateAttendanceStatusUseCase));
         _scanAttendanceUseCase = scanAttendanceUseCase ?? throw new ArgumentNullException(nameof(scanAttendanceUseCase));
         _getMyAttendanceAuthenticationConfigUseCase = getMyAttendanceAuthenticationConfigUseCase;
+        _getMyWorkLocationsUseCase = getMyWorkLocationsUseCase;
+    }
+
+    /// <summary>
+    /// Work locations the signed-in employee can select for attendance registration.
+    /// Returns only active work locations of the employee's own center, with their coordinates, allowed radius,
+    /// verification mode (<c>GPS_ONLY</c> or <c>QR_CODE_AND_GPS</c>) and QR configuration status.
+    /// The returned <c>workLocationId</c> must be sent with the attendance request; the server re-validates it.
+    /// </summary>
+    [HttpGet("work-locations")]
+    [ProducesResponseType(typeof(IReadOnlyList<AvailableWorkLocationDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetMyWorkLocations(CancellationToken cancellationToken)
+    {
+        if (_getMyWorkLocationsUseCase == null)
+        {
+            return StatusCode(StatusCodes.Status500InternalServerError, "Service not configured.");
+        }
+
+        try
+        {
+            var result = await _getMyWorkLocationsUseCase.ExecuteAsync(cancellationToken);
+            return Ok(result);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return Unauthorized(new ProblemDetails
+            {
+                Status = StatusCodes.Status401Unauthorized,
+                Title = "دسترسی غیرمجاز",
+                Detail = ex.Message
+            });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new ProblemDetails
+            {
+                Status = StatusCodes.Status403Forbidden,
+                Title = "محل کار",
+                Detail = ex.Message
+            });
+        }
     }
 
     [HttpGet("authentication-config")]
@@ -47,8 +92,9 @@ public class AttendanceController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     /// <summary>
-    /// Attendance authentication method configured for the signed-in employee's own center.
-    /// The employee page uses it to render GPS only, or GPS followed by a QR scan.
+    /// Attendance verification configuration of the signed-in employee's work locations.
+    /// The employee page uses it to render GPS only, or GPS followed by a QR scan. The mode is read from the
+    /// work locations only: there is no center-level fallback.
     /// </summary>
     public async Task<IActionResult> GetAuthenticationConfig(CancellationToken cancellationToken)
     {
@@ -90,8 +136,10 @@ public class AttendanceController : ControllerBase
     [ProducesResponseType(typeof(AttendanceScanResponse), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(AttendanceScanResponse), StatusCodes.Status409Conflict)]
     /// <summary>
-    /// Registers check-in or check-out from a work location QR code plus the employee's GPS reading.
-    /// Employee identity is resolved from JWT claims; coordinates, radius and shift rules are validated server-side.
+    /// Registers check-in or check-out for the selected work location.
+    /// Employee identity is resolved from JWT claims. <c>workLocationId</c> is required and is authorized against
+    /// the employee's center; the verification mode, GPS reading, QR token, radius and shift rules of that exact
+    /// location are validated server-side. A QR token of another location is rejected.
     /// </summary>
     public async Task<IActionResult> Scan(
         [FromBody] ScanAttendanceRequest request,
