@@ -6,7 +6,10 @@ using AriaHR.Shared.Enums;
 namespace AriaHR.Modules.Organization.Application.UseCases.CenterAttendanceMethod;
 
 /// <summary>
-/// Center-level attendance authentication configuration.
+/// Legacy center-level attendance setting.
+/// Attendance verification is configured per work location, and the attendance endpoints read the mode of the
+/// selected work location only. This setting is kept so the existing center settings API keeps working; it has
+/// no effect on attendance registration and must not be used as a fallback.
 /// Authorization, method validation and QR readiness all live here so the API layer only translates HTTP.
 /// </summary>
 public class CenterAttendanceMethodUseCase : ICenterAttendanceMethodUseCase
