@@ -11,5 +11,8 @@ public enum OrganizationType
     //آزمایشگاه
     Laboratory = 4,
     //داروخانه
-    Pharmacy = 5
+    Pharmacy = 5,
+
+    // دفتر کار
+    Office = 6
 }
