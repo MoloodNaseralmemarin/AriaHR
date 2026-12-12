@@ -1,4 +1,5 @@
 using AriaHR.Modules.Organization.Application.DTOs;
+using AriaHR.Modules.Organization.Application.Exceptions;
 using AriaHR.Modules.Organization.Application.Repositories;
 using AriaHR.Modules.Organization.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -68,26 +69,26 @@ public class OrganizationRepository : IOrganizationRepository
             || message.Contains("IX_Organizations_Phone", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static ArgumentException CreateDuplicateException(DbUpdateException exception)
+    private static DuplicateCenterException CreateDuplicateException(DbUpdateException exception)
     {
         var message = exception.InnerException?.Message ?? exception.Message;
 
         if (message.Contains("IX_Organizations_Name", StringComparison.OrdinalIgnoreCase))
         {
-            return new ArgumentException("مرکزی با این نام قبلاً ثبت شده است.", "Name", exception);
+            return new DuplicateCenterException("مرکزی با این نام قبلاً ثبت شده است.", "Name", exception);
         }
 
         if (message.Contains("IX_Organizations_Code", StringComparison.OrdinalIgnoreCase))
         {
-            return new ArgumentException("کدی با این مقدار قبلاً برای مرکز دیگری ثبت شده است.", "Code", exception);
+            return new DuplicateCenterException("کدی با این مقدار قبلاً برای مرکز دیگری ثبت شده است.", "Code", exception);
         }
 
         if (message.Contains("IX_Organizations_Phone", StringComparison.OrdinalIgnoreCase))
         {
-            return new ArgumentException("شماره تماس وارد شده قبلاً برای مرکز دیگری ثبت شده است.", "Phone", exception);
+            return new DuplicateCenterException("شماره تماس وارد شده قبلاً برای مرکز دیگری ثبت شده است.", "Phone", exception);
         }
 
-        return new ArgumentException("نام، کد یا شماره تماس مرکز با مرکز دیگری یکسان است.", exception);
+        return new DuplicateCenterException("نام، کد یا شماره تماس مرکز با مرکز دیگری یکسان است.", "Name", exception);
     }
 
     public async Task<int> CountAsync(CancellationToken cancellationToken = default)

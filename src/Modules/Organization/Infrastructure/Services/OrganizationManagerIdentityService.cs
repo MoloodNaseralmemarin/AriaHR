@@ -3,6 +3,7 @@ using AriaHR.Modules.Identity.Application.Common;
 using AriaHR.Modules.Identity.Domain.Entities;
 using AriaHR.Modules.Identity.Infrastructure.Persistence;
 using AriaHR.Modules.Organization.Application.DTOs;
+using AriaHR.Modules.Organization.Application.Exceptions;
 using AriaHR.Modules.Organization.Application.Helpers;
 using AriaHR.Modules.Organization.Application.Services;
 using AriaHR.Modules.Organization.Domain.Enums;
@@ -49,6 +50,11 @@ public class OrganizationManagerIdentityService : IOrganizationManagerIdentitySe
             throw new ArgumentException("کد سازمان الزامی است.", nameof(request.Code));
         }
 
+        if (normalizedCenterPhone != null && !OrganizationValueNormalizer.IsIranianLandline(normalizedCenterPhone))
+        {
+            throw new ArgumentException("شماره تماس مرکز باید ۱۰ یا ۱۱ رقم و با ۰ شروع شود.", nameof(request.Phone));
+        }
+
         var existingIdentities = await _organizationDbContext.Organizations
             .AsNoTracking()
             .Where(organization => !organization.IsDeleted)
@@ -60,7 +66,7 @@ public class OrganizationManagerIdentityService : IOrganizationManagerIdentitySe
                 normalizedName,
                 StringComparison.OrdinalIgnoreCase)))
         {
-            throw new ArgumentException("مرکزی با این نام قبلاً ثبت شده است.", nameof(request.Name));
+            throw new DuplicateCenterException("مرکزی با این نام قبلاً ثبت شده است.", nameof(request.Name));
         }
 
         if (existingIdentities.Any(organization => string.Equals(
@@ -68,7 +74,7 @@ public class OrganizationManagerIdentityService : IOrganizationManagerIdentitySe
                 normalizedCode,
                 StringComparison.OrdinalIgnoreCase)))
         {
-            throw new ArgumentException("کدی با این مقدار قبلاً برای مرکز دیگری ثبت شده است.", nameof(request.Code));
+            throw new DuplicateCenterException("کدی با این مقدار قبلاً برای مرکز دیگری ثبت شده است.", nameof(request.Code));
         }
 
         if (!string.IsNullOrWhiteSpace(normalizedCenterPhone) &&
@@ -79,7 +85,7 @@ public class OrganizationManagerIdentityService : IOrganizationManagerIdentitySe
                     normalizedCenterPhone,
                     StringComparison.Ordinal)))
         {
-            throw new ArgumentException("شماره تماس وارد شده قبلاً برای مرکز دیگری ثبت شده است.", nameof(request.Phone));
+            throw new DuplicateCenterException("شماره تماس وارد شده قبلاً برای مرکز دیگری ثبت شده است.", nameof(request.Phone));
         }
 
         if (!Enum.IsDefined(typeof(OrganizationType), request.Type))
@@ -103,9 +109,9 @@ public class OrganizationManagerIdentityService : IOrganizationManagerIdentitySe
         }
 
         string normalizedMobile = MobileNumberNormalizer.Normalize(request.ManagerMobile);
-        if (string.IsNullOrWhiteSpace(normalizedMobile))
+        if (!OrganizationValueNormalizer.IsIranianMobile(normalizedMobile))
         {
-            throw new ArgumentException("شماره موبایل مدیر نامعتبر است.", nameof(request.ManagerMobile));
+            throw new ArgumentException("شماره موبایل مدیر باید ۱۱ رقم و با ۰۹ شروع شود.", nameof(request.ManagerMobile));
         }
 
         if (string.IsNullOrWhiteSpace(request.ManagerEmail))
@@ -136,7 +142,7 @@ public class OrganizationManagerIdentityService : IOrganizationManagerIdentitySe
 
         if (existingUser != null && existingUser.OrganizationId.HasValue && existingUser.OrganizationId.Value != orgId)
         {
-            throw new ArgumentException("کاربری با این شماره موبایل قبلاً به سازمان دیگری اختصاص یافته است.", nameof(request.ManagerMobile));
+            throw new DuplicateCenterException("کاربری با این شماره موبایل قبلاً به سازمان دیگری اختصاص یافته است.", nameof(request.ManagerMobile));
         }
 
         // 3. Duplicate email check across non-deleted users, excluding matched existing user
@@ -149,7 +155,7 @@ public class OrganizationManagerIdentityService : IOrganizationManagerIdentitySe
 
         if (isDuplicateEmail)
         {
-            throw new ArgumentException("این ایمیل قبلاً برای کاربر دیگری ثبت شده است.", nameof(request.ManagerEmail));
+            throw new DuplicateCenterException("این ایمیل قبلاً برای کاربر دیگری ثبت شده است.", nameof(request.ManagerEmail));
         }
 
         bool isRelational = _organizationDbContext.Database.IsRelational() && _identityDbContext.Database.IsRelational();
@@ -294,31 +300,31 @@ public class OrganizationManagerIdentityService : IOrganizationManagerIdentitySe
             if (ex.InnerException?.Message.Contains("IX_Organizations_Name") == true ||
                 ex.Message.Contains("IX_Organizations_Name"))
             {
-                throw new ArgumentException("مرکزی با این نام قبلاً ثبت شده است.", nameof(request.Name), ex);
+                throw new DuplicateCenterException("مرکزی با این نام قبلاً ثبت شده است.", nameof(request.Name), ex);
             }
 
             if (ex.InnerException?.Message.Contains("IX_Organizations_Code") == true ||
                 ex.Message.Contains("IX_Organizations_Code"))
             {
-                throw new ArgumentException("کدی با این مقدار قبلاً برای مرکز دیگری ثبت شده است.", nameof(request.Code), ex);
+                throw new DuplicateCenterException("کدی با این مقدار قبلاً برای مرکز دیگری ثبت شده است.", nameof(request.Code), ex);
             }
 
             if (ex.InnerException?.Message.Contains("IX_Organizations_Phone") == true ||
                 ex.Message.Contains("IX_Organizations_Phone"))
             {
-                throw new ArgumentException("شماره تماس وارد شده قبلاً برای مرکز دیگری ثبت شده است.", nameof(request.Phone), ex);
+                throw new DuplicateCenterException("شماره تماس وارد شده قبلاً برای مرکز دیگری ثبت شده است.", nameof(request.Phone), ex);
             }
 
             if (ex.InnerException?.Message.Contains("IX_Users_PhoneNumber") == true ||
                 ex.Message.Contains("IX_Users_PhoneNumber"))
             {
-                throw new ArgumentException("کاربری با این شماره موبایل قبلاً ثبت شده است.", nameof(request.ManagerMobile), ex);
+                throw new DuplicateCenterException("کاربری با این شماره موبایل قبلاً ثبت شده است.", nameof(request.ManagerMobile), ex);
             }
 
             if (ex.InnerException?.Message.Contains("IX_Users_Email") == true ||
                 ex.Message.Contains("IX_Users_Email"))
             {
-                throw new ArgumentException("این ایمیل قبلاً برای کاربر دیگری ثبت شده است.", nameof(request.ManagerEmail), ex);
+                throw new DuplicateCenterException("این ایمیل قبلاً برای کاربر دیگری ثبت شده است.", nameof(request.ManagerEmail), ex);
             }
 
             throw;

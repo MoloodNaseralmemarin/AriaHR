@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using AriaHR.Modules.Organization.Application.DTOs;
+using AriaHR.Modules.Organization.Application.Exceptions;
 using AriaHR.Modules.Organization.Application.UseCases.CenterAttendanceMethod;
 using AriaHR.Modules.Organization.Application.UseCases.CreateOrganization;
 using AriaHR.Modules.Organization.Application.UseCases.GetDashboardSummary;
@@ -99,23 +100,17 @@ public class OrganizationsController : ControllerBase
             var result = await _getOrganizationByIdUseCase.ExecuteAsync(organizationId, cancellationToken);
             return Ok(result);
         }
+        catch (DuplicateCenterException ex)
+        {
+            return ProblemDetailsResponses.Duplicate(ex);
+        }
         catch (KeyNotFoundException ex)
         {
-            return NotFound(new ProblemDetails
-            {
-                Status = StatusCodes.Status404NotFound,
-                Title = "یافت نشد",
-                Detail = ex.Message
-            });
+            return ProblemDetailsResponses.NotFound(ex);
         }
         catch (ArgumentException ex)
         {
-            return BadRequest(new ProblemDetails
-            {
-                Status = StatusCodes.Status400BadRequest,
-                Title = "ورودی نامعتبر",
-                Detail = ex.Message
-            });
+            return ProblemDetailsResponses.Validation(ex);
         }
     }
 
@@ -166,23 +161,17 @@ public class OrganizationsController : ControllerBase
 
             return Ok(result);
         }
+        catch (DuplicateCenterException ex)
+        {
+            return ProblemDetailsResponses.Duplicate(ex);
+        }
         catch (KeyNotFoundException ex)
         {
-            return NotFound(new ProblemDetails
-            {
-                Status = StatusCodes.Status404NotFound,
-                Title = "یافت نشد",
-                Detail = ex.Message
-            });
+            return ProblemDetailsResponses.NotFound(ex);
         }
         catch (ArgumentException ex)
         {
-            return BadRequest(new ProblemDetails
-            {
-                Status = StatusCodes.Status400BadRequest,
-                Title = "ورودی نامعتبر",
-                Detail = ex.Message
-            });
+            return ProblemDetailsResponses.Validation(ex);
         }
     }
 
@@ -233,23 +222,17 @@ public class OrganizationsController : ControllerBase
 
             return Ok(result);
         }
+        catch (DuplicateCenterException ex)
+        {
+            return ProblemDetailsResponses.Duplicate(ex);
+        }
         catch (KeyNotFoundException ex)
         {
-            return NotFound(new ProblemDetails
-            {
-                Status = StatusCodes.Status404NotFound,
-                Title = "یافت نشد",
-                Detail = ex.Message
-            });
+            return ProblemDetailsResponses.NotFound(ex);
         }
         catch (ArgumentException ex)
         {
-            return BadRequest(new ProblemDetails
-            {
-                Status = StatusCodes.Status400BadRequest,
-                Title = "ورودی نامعتبر",
-                Detail = ex.Message
-            });
+            return ProblemDetailsResponses.Validation(ex);
         }
     }
 
@@ -286,23 +269,17 @@ public class OrganizationsController : ControllerBase
         {
             return Forbid();
         }
+        catch (DuplicateCenterException ex)
+        {
+            return ProblemDetailsResponses.Duplicate(ex);
+        }
         catch (KeyNotFoundException ex)
         {
-            return NotFound(new ProblemDetails
-            {
-                Status = StatusCodes.Status404NotFound,
-                Title = "یافت نشد",
-                Detail = ex.Message
-            });
+            return ProblemDetailsResponses.NotFound(ex);
         }
         catch (ArgumentException ex)
         {
-            return BadRequest(new ProblemDetails
-            {
-                Status = StatusCodes.Status400BadRequest,
-                Title = "ورودی نامعتبر",
-                Detail = ex.Message
-            });
+            return ProblemDetailsResponses.Validation(ex);
         }
     }
 
@@ -372,14 +349,13 @@ public class OrganizationsController : ControllerBase
             var result = await _createOrganizationUseCase.ExecuteAsync(request, userId, cancellationToken);
             return StatusCode(StatusCodes.Status201Created, result);
         }
+        catch (DuplicateCenterException ex)
+        {
+            return ProblemDetailsResponses.Duplicate(ex);
+        }
         catch (ArgumentException ex)
         {
-            return BadRequest(new ProblemDetails
-            {
-                Status = StatusCodes.Status400BadRequest,
-                Title = "ورودی نامعتبر",
-                Detail = ex.Message
-            });
+            return ProblemDetailsResponses.Validation(ex);
         }
     }
 
@@ -412,23 +388,17 @@ public class OrganizationsController : ControllerBase
         {
             return Forbid();
         }
+        catch (DuplicateCenterException ex)
+        {
+            return ProblemDetailsResponses.Duplicate(ex);
+        }
         catch (KeyNotFoundException ex)
         {
-            return NotFound(new ProblemDetails
-            {
-                Status = StatusCodes.Status404NotFound,
-                Title = "یافت نشد",
-                Detail = ex.Message
-            });
+            return ProblemDetailsResponses.NotFound(ex);
         }
         catch (ArgumentException ex)
         {
-            return BadRequest(new ProblemDetails
-            {
-                Status = StatusCodes.Status400BadRequest,
-                Title = "ورودی نامعتبر",
-                Detail = ex.Message
-            });
+            return ProblemDetailsResponses.Validation(ex);
         }
     }
 
@@ -474,23 +444,17 @@ public class OrganizationsController : ControllerBase
         {
             return Forbid();
         }
+        catch (DuplicateCenterException ex)
+        {
+            return ProblemDetailsResponses.Duplicate(ex);
+        }
         catch (KeyNotFoundException ex)
         {
-            return NotFound(new ProblemDetails
-            {
-                Status = StatusCodes.Status404NotFound,
-                Title = "یافت نشد",
-                Detail = ex.Message
-            });
+            return ProblemDetailsResponses.NotFound(ex);
         }
         catch (ArgumentException ex)
         {
-            return BadRequest(new ProblemDetails
-            {
-                Status = StatusCodes.Status400BadRequest,
-                Title = "ورودی نامعتبر",
-                Detail = ex.Message
-            });
+            return ProblemDetailsResponses.Validation(ex);
         }
     }
 }

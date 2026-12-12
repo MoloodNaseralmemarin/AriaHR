@@ -1,4 +1,5 @@
 using AriaHR.Modules.Organization.Application.DTOs;
+using AriaHR.Modules.Organization.Application.Exceptions;
 using AriaHR.Modules.Organization.Application.Helpers;
 using AriaHR.Modules.Organization.Application.Repositories;
 using AriaHR.Modules.Organization.Domain.Enums;
@@ -70,6 +71,18 @@ public class UpdateOrganizationUseCase : IUpdateOrganizationUseCase
             throw new KeyNotFoundException("مرکز مورد نظر یافت نشد.");
         }
 
+        // A stored number that does not follow the current format stays editable:
+        // only a newly typed, still-invalid value is rejected.
+        if (normalizedPhone != null &&
+            !OrganizationValueNormalizer.IsIranianLandline(normalizedPhone) &&
+            !string.Equals(
+                OrganizationValueNormalizer.NormalizePhone(organization.Phone),
+                normalizedPhone,
+                StringComparison.Ordinal))
+        {
+            throw new ArgumentException("شماره تماس مرکز باید ۱۰ یا ۱۱ رقم و با ۰ شروع شود.", nameof(request.Phone));
+        }
+
         var snapshots = await _organizationRepository.GetIdentitySnapshotsAsync(organizationId, cancellationToken);
 
         if (snapshots.Any(snapshot =>
@@ -78,7 +91,7 @@ public class UpdateOrganizationUseCase : IUpdateOrganizationUseCase
                     normalizedName,
                     StringComparison.OrdinalIgnoreCase)))
         {
-            throw new ArgumentException("مرکزی با این نام قبلاً ثبت شده است.", nameof(request.Name));
+            throw new DuplicateCenterException("مرکزی با این نام قبلاً ثبت شده است.", nameof(request.Name));
         }
 
         if (snapshots.Any(snapshot =>
@@ -87,7 +100,7 @@ public class UpdateOrganizationUseCase : IUpdateOrganizationUseCase
                     normalizedCode,
                     StringComparison.OrdinalIgnoreCase)))
         {
-            throw new ArgumentException("کدی با این مقدار قبلاً برای مرکز دیگری ثبت شده است.", nameof(request.Code));
+            throw new DuplicateCenterException("کدی با این مقدار قبلاً برای مرکز دیگری ثبت شده است.", nameof(request.Code));
         }
 
         if (!string.IsNullOrWhiteSpace(normalizedPhone) &&
@@ -98,7 +111,7 @@ public class UpdateOrganizationUseCase : IUpdateOrganizationUseCase
                     normalizedPhone,
                     StringComparison.Ordinal)))
         {
-            throw new ArgumentException("شماره تماس وارد شده قبلاً برای مرکز دیگری ثبت شده است.", nameof(request.Phone));
+            throw new DuplicateCenterException("شماره تماس وارد شده قبلاً برای مرکز دیگری ثبت شده است.", nameof(request.Phone));
         }
 
         organization.Name = normalizedName;
