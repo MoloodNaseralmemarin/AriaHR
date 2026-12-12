@@ -44,6 +44,21 @@ public class UpdateOrganizationUseCase : IUpdateOrganizationUseCase
             throw new ArgumentException("کد مرکز الزامی است.", nameof(request.Code));
         }
 
+        if (normalizedName.Length > 150)
+        {
+            throw new ArgumentException("نام مرکز نمی‌تواند بیشتر از 150 کاراکتر باشد.", nameof(request.Name));
+        }
+
+        if (normalizedCode.Length > 50)
+        {
+            throw new ArgumentException("کد مرکز نمی‌تواند بیشتر از 50 کاراکتر باشد.", nameof(request.Code));
+        }
+
+        if (normalizedPhone is { Length: > 20 })
+        {
+            throw new ArgumentException("شماره تماس نمی‌تواند بیشتر از 20 کاراکتر باشد.", nameof(request.Phone));
+        }
+
         if (!Enum.IsDefined(typeof(OrganizationType), request.Type))
         {
             throw new ArgumentException("نوع مرکز نامعتبر است.", nameof(request.Type));

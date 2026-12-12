@@ -1,10 +1,16 @@
 using AriaHR.Modules.Organization.Application.DTOs;
+using AriaHR.Modules.Organization.Application.Helpers;
 using AriaHR.Modules.Organization.Application.Repositories;
 
 namespace AriaHR.Modules.Organization.Application.UseCases.UpdateCenter;
 
 public class UpdateCenterUseCase : IUpdateCenterUseCase
 {
+    private const int NameMaxLength = 150;
+    private const int CodeMaxLength = 50;
+    private const int PhoneMaxLength = 20;
+    private const int EmailMaxLength = 254;
+
     private readonly IBranchRepository _branchRepository;
 
     public UpdateCenterUseCase(IBranchRepository branchRepository)
@@ -30,17 +36,36 @@ public class UpdateCenterUseCase : IUpdateCenterUseCase
             throw new ArgumentNullException(nameof(request));
         }
 
-        if (string.IsNullOrWhiteSpace(request.Name))
+        var normalizedName = OrganizationValueNormalizer.NormalizeName(request.Name);
+        var normalizedCode = OrganizationValueNormalizer.NormalizeCode(request.Code);
+        var normalizedPhone = OrganizationValueNormalizer.NormalizePhone(request.Phone);
+        string? normalizedEmail = null;
+
+        if (string.IsNullOrWhiteSpace(normalizedName))
         {
             throw new ArgumentException("نام مرکز الزامی است.", nameof(request.Name));
         }
 
-        if (string.IsNullOrWhiteSpace(request.Code))
+        if (string.IsNullOrWhiteSpace(normalizedCode))
         {
             throw new ArgumentException("کد مرکز الزامی است.", nameof(request.Code));
         }
 
-        string? normalizedEmail = null;
+        if (normalizedName.Length > NameMaxLength)
+        {
+            throw new ArgumentException($"نام مرکز نمی‌تواند بیشتر از {NameMaxLength} کاراکتر باشد.", nameof(request.Name));
+        }
+
+        if (normalizedCode.Length > CodeMaxLength)
+        {
+            throw new ArgumentException($"کد مرکز نمی‌تواند بیشتر از {CodeMaxLength} کاراکتر باشد.", nameof(request.Code));
+        }
+
+        if (normalizedPhone is { Length: > PhoneMaxLength })
+        {
+            throw new ArgumentException($"شماره تماس نمی‌تواند بیشتر از {PhoneMaxLength} کاراکتر باشد.", nameof(request.Phone));
+        }
+
         if (!string.IsNullOrWhiteSpace(request.Email))
         {
             var trimmedEmail = request.Email.Trim();
@@ -50,7 +75,13 @@ public class UpdateCenterUseCase : IUpdateCenterUseCase
             {
                 throw new ArgumentException("فرمت ایمیل مرکز نامعتبر است.", nameof(request.Email));
             }
-            normalizedEmail = trimmedEmail;
+
+            if (trimmedEmail.Length > EmailMaxLength)
+            {
+                throw new ArgumentException($"ایمیل مرکز نمی‌تواند بیشتر از {EmailMaxLength} کاراکتر باشد.", nameof(request.Email));
+            }
+
+            normalizedEmail = trimmedEmail.ToLowerInvariant();
         }
 
         var branch = await _branchRepository.GetByIdAsync(centerId, cancellationToken);
@@ -67,10 +98,55 @@ public class UpdateCenterUseCase : IUpdateCenterUseCase
             }
         }
 
-        branch.Name = request.Name.Trim();
-        branch.Code = request.Code.Trim();
-        branch.Address = request.Address?.Trim();
-        branch.Phone = request.Phone?.Trim();
+        // Uniqueness is scoped to the organization that owns the center, and the
+        // center being edited is excluded so re-saving unchanged values passes.
+        var snapshots = await _branchRepository.GetIdentitySnapshotsAsync(
+            branch.OrganizationId,
+            centerId,
+            cancellationToken);
+
+        if (snapshots.Any(snapshot => string.Equals(
+                OrganizationValueNormalizer.NormalizeName(snapshot.Name),
+                normalizedName,
+                StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new ArgumentException("مرکزی با این نام قبلاً ثبت شده است.", nameof(request.Name));
+        }
+
+        if (snapshots.Any(snapshot => string.Equals(
+                OrganizationValueNormalizer.NormalizeCode(snapshot.Code),
+                normalizedCode,
+                StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new ArgumentException("کدی با این مقدار قبلاً برای مرکز دیگری ثبت شده است.", nameof(request.Code));
+        }
+
+        if (!string.IsNullOrWhiteSpace(normalizedPhone) &&
+            snapshots.Any(snapshot =>
+                !string.IsNullOrWhiteSpace(snapshot.Phone) &&
+                string.Equals(
+                    OrganizationValueNormalizer.NormalizePhone(snapshot.Phone),
+                    normalizedPhone,
+                    StringComparison.Ordinal)))
+        {
+            throw new ArgumentException("شماره تماس وارد شده قبلاً برای مرکز دیگری ثبت شده است.", nameof(request.Phone));
+        }
+
+        if (!string.IsNullOrWhiteSpace(normalizedEmail) &&
+            snapshots.Any(snapshot =>
+                !string.IsNullOrWhiteSpace(snapshot.Email) &&
+                string.Equals(
+                    snapshot.Email.Trim(),
+                    normalizedEmail,
+                    StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new ArgumentException("ایمیل وارد شده قبلاً برای مرکز دیگری ثبت شده است.", nameof(request.Email));
+        }
+
+        branch.Name = normalizedName;
+        branch.Code = normalizedCode;
+        branch.Address = string.IsNullOrWhiteSpace(request.Address) ? null : request.Address.Trim();
+        branch.Phone = normalizedPhone;
         branch.Email = normalizedEmail;
         branch.UpdatedAtUtc = DateTime.UtcNow;
         branch.UpdatedByUserId = currentUserId;

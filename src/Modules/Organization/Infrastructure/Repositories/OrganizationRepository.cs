@@ -53,9 +53,10 @@ public class OrganizationRepository : IOrganizationRepository
         }
         catch (DbUpdateException ex) when (IsUniqueConstraintViolation(ex))
         {
-            throw new ArgumentException(
-                "نام، کد یا شماره تماس مرکز با مرکز دیگری یکسان است.",
-                ex);
+            // The application layer already checks for duplicates; this guards the
+            // race where another request stores the same value first. The parameter
+            // name lets the client attach the message to the matching form field.
+            throw CreateDuplicateException(ex);
         }
     }
 
@@ -65,6 +66,28 @@ public class OrganizationRepository : IOrganizationRepository
         return message.Contains("IX_Organizations_Name", StringComparison.OrdinalIgnoreCase)
             || message.Contains("IX_Organizations_Code", StringComparison.OrdinalIgnoreCase)
             || message.Contains("IX_Organizations_Phone", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static ArgumentException CreateDuplicateException(DbUpdateException exception)
+    {
+        var message = exception.InnerException?.Message ?? exception.Message;
+
+        if (message.Contains("IX_Organizations_Name", StringComparison.OrdinalIgnoreCase))
+        {
+            return new ArgumentException("مرکزی با این نام قبلاً ثبت شده است.", "Name", exception);
+        }
+
+        if (message.Contains("IX_Organizations_Code", StringComparison.OrdinalIgnoreCase))
+        {
+            return new ArgumentException("کدی با این مقدار قبلاً برای مرکز دیگری ثبت شده است.", "Code", exception);
+        }
+
+        if (message.Contains("IX_Organizations_Phone", StringComparison.OrdinalIgnoreCase))
+        {
+            return new ArgumentException("شماره تماس وارد شده قبلاً برای مرکز دیگری ثبت شده است.", "Phone", exception);
+        }
+
+        return new ArgumentException("نام، کد یا شماره تماس مرکز با مرکز دیگری یکسان است.", exception);
     }
 
     public async Task<int> CountAsync(CancellationToken cancellationToken = default)
