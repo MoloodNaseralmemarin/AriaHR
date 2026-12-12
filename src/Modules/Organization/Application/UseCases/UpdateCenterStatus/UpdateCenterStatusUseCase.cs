@@ -59,6 +59,7 @@ public class UpdateCenterStatusUseCase : IUpdateCenterStatusUseCase
             Code = branch.Code,
             Address = branch.Address,
             Phone = branch.Phone,
+            Email = branch.Email,
             IsActive = branch.IsActive
         };
     }
