@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using AriaHR.Modules.Organization.Application.DTOs;
+using AriaHR.Modules.Organization.Application.Exceptions;
 using AriaHR.Modules.Organization.Application.UseCases.UpdateCenter;
 using AriaHR.Modules.Organization.Application.UseCases.UpdateCenterStatus;
 using AriaHR.Shared.Services;
@@ -78,23 +79,17 @@ public class CentersController : ControllerBase
         {
             return Forbid();
         }
+        catch (DuplicateCenterException ex)
+        {
+            return ProblemDetailsResponses.Duplicate(ex);
+        }
         catch (KeyNotFoundException ex)
         {
-            return NotFound(new ProblemDetails
-            {
-                Status = StatusCodes.Status404NotFound,
-                Title = "یافت نشد",
-                Detail = ex.Message
-            });
+            return ProblemDetailsResponses.NotFound(ex);
         }
         catch (ArgumentException ex)
         {
-            return BadRequest(new ProblemDetails
-            {
-                Status = StatusCodes.Status400BadRequest,
-                Title = "ورودی نامعتبر",
-                Detail = ex.Message
-            });
+            return ProblemDetailsResponses.Validation(ex);
         }
     }
 
@@ -148,23 +143,17 @@ public class CentersController : ControllerBase
         {
             return Forbid();
         }
+        catch (DuplicateCenterException ex)
+        {
+            return ProblemDetailsResponses.Duplicate(ex);
+        }
         catch (KeyNotFoundException ex)
         {
-            return NotFound(new ProblemDetails
-            {
-                Status = StatusCodes.Status404NotFound,
-                Title = "یافت نشد",
-                Detail = ex.Message
-            });
+            return ProblemDetailsResponses.NotFound(ex);
         }
         catch (ArgumentException ex)
         {
-            return BadRequest(new ProblemDetails
-            {
-                Status = StatusCodes.Status400BadRequest,
-                Title = "ورودی نامعتبر",
-                Detail = ex.Message
-            });
+            return ProblemDetailsResponses.Validation(ex);
         }
     }
 }

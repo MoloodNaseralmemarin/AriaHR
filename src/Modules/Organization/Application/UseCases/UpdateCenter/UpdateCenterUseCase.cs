@@ -1,4 +1,5 @@
 using AriaHR.Modules.Organization.Application.DTOs;
+using AriaHR.Modules.Organization.Application.Exceptions;
 using AriaHR.Modules.Organization.Application.Helpers;
 using AriaHR.Modules.Organization.Application.Repositories;
 
@@ -98,6 +99,18 @@ public class UpdateCenterUseCase : IUpdateCenterUseCase
             }
         }
 
+        // A stored number that does not follow the current format stays editable:
+        // only a newly typed, still-invalid value is rejected.
+        if (normalizedPhone != null &&
+            !OrganizationValueNormalizer.IsIranianLandline(normalizedPhone) &&
+            !string.Equals(
+                OrganizationValueNormalizer.NormalizePhone(branch.Phone),
+                normalizedPhone,
+                StringComparison.Ordinal))
+        {
+            throw new ArgumentException("شماره تماس مرکز باید ۱۰ یا ۱۱ رقم و با ۰ شروع شود.", nameof(request.Phone));
+        }
+
         // Uniqueness is scoped to the organization that owns the center, and the
         // center being edited is excluded so re-saving unchanged values passes.
         var snapshots = await _branchRepository.GetIdentitySnapshotsAsync(
@@ -110,7 +123,7 @@ public class UpdateCenterUseCase : IUpdateCenterUseCase
                 normalizedName,
                 StringComparison.OrdinalIgnoreCase)))
         {
-            throw new ArgumentException("مرکزی با این نام قبلاً ثبت شده است.", nameof(request.Name));
+            throw new DuplicateCenterException("مرکزی با این نام قبلاً ثبت شده است.", nameof(request.Name));
         }
 
         if (snapshots.Any(snapshot => string.Equals(
@@ -118,7 +131,7 @@ public class UpdateCenterUseCase : IUpdateCenterUseCase
                 normalizedCode,
                 StringComparison.OrdinalIgnoreCase)))
         {
-            throw new ArgumentException("کدی با این مقدار قبلاً برای مرکز دیگری ثبت شده است.", nameof(request.Code));
+            throw new DuplicateCenterException("کدی با این مقدار قبلاً برای مرکز دیگری ثبت شده است.", nameof(request.Code));
         }
 
         if (!string.IsNullOrWhiteSpace(normalizedPhone) &&
@@ -129,7 +142,7 @@ public class UpdateCenterUseCase : IUpdateCenterUseCase
                     normalizedPhone,
                     StringComparison.Ordinal)))
         {
-            throw new ArgumentException("شماره تماس وارد شده قبلاً برای مرکز دیگری ثبت شده است.", nameof(request.Phone));
+            throw new DuplicateCenterException("شماره تماس وارد شده قبلاً برای مرکز دیگری ثبت شده است.", nameof(request.Phone));
         }
 
         if (!string.IsNullOrWhiteSpace(normalizedEmail) &&
@@ -140,7 +153,7 @@ public class UpdateCenterUseCase : IUpdateCenterUseCase
                     normalizedEmail,
                     StringComparison.OrdinalIgnoreCase)))
         {
-            throw new ArgumentException("ایمیل وارد شده قبلاً برای مرکز دیگری ثبت شده است.", nameof(request.Email));
+            throw new DuplicateCenterException("ایمیل وارد شده قبلاً برای مرکز دیگری ثبت شده است.", nameof(request.Email));
         }
 
         branch.Name = normalizedName;

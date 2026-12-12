@@ -81,7 +81,7 @@ public class CenterAuditTests
         var useCase = new UpdateOrganizationStatusUseCase(repository, new EmptyLoginLookup(), new WorkLocationRepository(db));
         var userId = Guid.NewGuid();
 
-        await Assert.ThrowsAsync<ArgumentException>(() =>
+        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
             useCase.ExecuteAsync(organization.Id, new CenterStatusUpdateRequestDto { IsActive = false }, userId));
 
         var deactivated = await useCase.ExecuteAsync(
@@ -131,7 +131,7 @@ public class CenterAuditTests
 
         var useCase = new UpdateOrganizationUseCase(new OrganizationRepository(db));
 
-        await Assert.ThrowsAsync<ArgumentException>(() => useCase.ExecuteAsync(
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => useCase.ExecuteAsync(
             second.Id,
             new UpdateOrganizationRequest
             {
@@ -142,7 +142,7 @@ public class CenterAuditTests
             },
             Guid.NewGuid()));
 
-        await Assert.ThrowsAsync<ArgumentException>(() => useCase.ExecuteAsync(
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => useCase.ExecuteAsync(
             second.Id,
             new UpdateOrganizationRequest
             {
@@ -153,7 +153,7 @@ public class CenterAuditTests
             },
             Guid.NewGuid()));
 
-        await Assert.ThrowsAsync<ArgumentException>(() => useCase.ExecuteAsync(
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => useCase.ExecuteAsync(
             second.Id,
             new UpdateOrganizationRequest
             {

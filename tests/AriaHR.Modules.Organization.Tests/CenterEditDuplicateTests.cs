@@ -111,7 +111,7 @@ public class CenterEditDuplicateTests
         var useCase = new UpdateCenterUseCase(new BranchRepository(db));
         var request = new UpdateBranchRequestDto { Name = "  مرکز   دوم ", Code = "C01" };
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+        var ex = await Assert.ThrowsAnyAsync<ArgumentException>(() =>
             useCase.ExecuteAsync(centerId, request, Guid.NewGuid(), isSystemAdmin: true, userOrganizationId: null));
 
         Assert.Contains("مرکزی با این نام قبلاً ثبت شده است.", ex.Message);
@@ -131,7 +131,7 @@ public class CenterEditDuplicateTests
         var useCase = new UpdateCenterUseCase(new BranchRepository(db));
         var request = new UpdateBranchRequestDto { Name = "مرکز اول", Code = " C02 " };
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+        var ex = await Assert.ThrowsAnyAsync<ArgumentException>(() =>
             useCase.ExecuteAsync(centerId, request, Guid.NewGuid(), isSystemAdmin: true, userOrganizationId: null));
 
         Assert.Contains("کدی با این مقدار قبلاً برای مرکز دیگری ثبت شده است.", ex.Message);
@@ -151,7 +151,7 @@ public class CenterEditDuplicateTests
         var useCase = new UpdateCenterUseCase(new BranchRepository(db));
         var request = new UpdateBranchRequestDto { Name = "مرکز اول", Code = "C01", Phone = "۰۲۱۷۷۷۷۷۷۷۷" };
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+        var ex = await Assert.ThrowsAnyAsync<ArgumentException>(() =>
             useCase.ExecuteAsync(centerId, request, Guid.NewGuid(), isSystemAdmin: true, userOrganizationId: null));
 
         Assert.Contains("شماره تماس وارد شده قبلاً برای مرکز دیگری ثبت شده است.", ex.Message);
@@ -171,7 +171,7 @@ public class CenterEditDuplicateTests
         var useCase = new UpdateCenterUseCase(new BranchRepository(db));
         var request = new UpdateBranchRequestDto { Name = "مرکز اول", Code = "C01", Email = "other@aria.ir" };
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+        var ex = await Assert.ThrowsAnyAsync<ArgumentException>(() =>
             useCase.ExecuteAsync(centerId, request, Guid.NewGuid(), isSystemAdmin: true, userOrganizationId: null));
 
         Assert.Contains("ایمیل وارد شده قبلاً برای مرکز دیگری ثبت شده است.", ex.Message);
@@ -216,7 +216,7 @@ public class CenterEditDuplicateTests
         var useCase = new UpdateCenterUseCase(new BranchRepository(db));
         var request = new UpdateBranchRequestDto { Name = "مرکز دوم", Code = "C99" };
 
-        await Assert.ThrowsAsync<ArgumentException>(() =>
+        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
             useCase.ExecuteAsync(centerId, request, Guid.NewGuid(), isSystemAdmin: true, userOrganizationId: null));
 
         db.ChangeTracker.Clear();
@@ -292,7 +292,7 @@ public class CenterEditDuplicateTests
             Type = OrganizationType.Clinic
         };
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() => useCase.ExecuteAsync(orgId, request, Guid.NewGuid()));
+        var ex = await Assert.ThrowsAnyAsync<ArgumentException>(() => useCase.ExecuteAsync(orgId, request, Guid.NewGuid()));
 
         Assert.Contains("مرکزی با این نام قبلاً ثبت شده است.", ex.Message);
     }
@@ -315,7 +315,7 @@ public class CenterEditDuplicateTests
             Type = OrganizationType.Clinic
         };
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() => useCase.ExecuteAsync(orgId, request, Guid.NewGuid()));
+        var ex = await Assert.ThrowsAnyAsync<ArgumentException>(() => useCase.ExecuteAsync(orgId, request, Guid.NewGuid()));
 
         Assert.Contains("کدی با این مقدار قبلاً برای مرکز دیگری ثبت شده است.", ex.Message);
     }
@@ -339,7 +339,7 @@ public class CenterEditDuplicateTests
             Phone = "۰۲۱۸۸۸۸۸۸۸۸"
         };
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() => useCase.ExecuteAsync(orgId, request, Guid.NewGuid()));
+        var ex = await Assert.ThrowsAnyAsync<ArgumentException>(() => useCase.ExecuteAsync(orgId, request, Guid.NewGuid()));
 
         Assert.Contains("شماره تماس وارد شده قبلاً برای مرکز دیگری ثبت شده است.", ex.Message);
     }
@@ -361,7 +361,7 @@ public class CenterEditDuplicateTests
             Type = OrganizationType.Clinic
         };
 
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() => useCase.ExecuteAsync(orgId, request, Guid.NewGuid()));
+        var ex = await Assert.ThrowsAnyAsync<ArgumentException>(() => useCase.ExecuteAsync(orgId, request, Guid.NewGuid()));
 
         Assert.Contains("نام مرکز نمی‌تواند بیشتر از 150 کاراکتر باشد.", ex.Message);
     }
@@ -401,7 +401,7 @@ public class CenterEditDuplicateTests
             Type = OrganizationType.Clinic
         };
 
-        await Assert.ThrowsAsync<ArgumentException>(() => useCase.ExecuteAsync(orgId, request, Guid.NewGuid()));
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => useCase.ExecuteAsync(orgId, request, Guid.NewGuid()));
 
         db.ChangeTracker.Clear();
         var stored = await db.Organizations.FindAsync(orgId);
@@ -450,7 +450,7 @@ public class CenterEditDuplicateTests
     }
 
     [Fact]
-    public async Task CentersController_UpdateCenter_WithDuplicateName_ReturnsBadRequestProblemDetails()
+    public async Task CentersController_UpdateCenter_WithDuplicateName_ReturnsConflictProblemDetails()
     {
         var db = GetInMemoryDbContext();
         var orgId = Guid.NewGuid();
@@ -465,10 +465,11 @@ public class CenterEditDuplicateTests
 
         var result = await controller.UpdateCenter(centerId, request, CancellationToken.None);
 
-        var badRequest = Assert.IsType<BadRequestObjectResult>(result);
-        var problem = Assert.IsType<ProblemDetails>(badRequest.Value);
-        Assert.Equal(StatusCodes.Status400BadRequest, problem.Status);
+        var conflict = Assert.IsType<ConflictObjectResult>(result);
+        var problem = Assert.IsType<ProblemDetails>(conflict.Value);
+        Assert.Equal(StatusCodes.Status409Conflict, problem.Status);
         Assert.Contains("مرکزی با این نام قبلاً ثبت شده است.", problem.Detail);
+        Assert.DoesNotContain("Parameter", problem.Detail);
     }
 
     [Fact]

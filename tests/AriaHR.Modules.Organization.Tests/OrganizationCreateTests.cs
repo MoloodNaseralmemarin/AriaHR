@@ -69,7 +69,7 @@ public class OrganizationCreateTests
             Code = $"ORG-{orgType}",
             Type = orgType,
             NationalIdentifier = "1234567890",
-            Phone = "+123456789",
+            Phone = "02112345678",
             Address = "123 Health St",
             ManagerFirstName = "Ali",
             ManagerLastName = "Ahmadi",
@@ -246,7 +246,7 @@ public class OrganizationCreateTests
         };
 
         // Act & Assert
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() => useCase.ExecuteAsync(request, Guid.NewGuid()));
+        var ex = await Assert.ThrowsAnyAsync<ArgumentException>(() => useCase.ExecuteAsync(request, Guid.NewGuid()));
         Assert.Contains("این ایمیل قبلاً برای کاربر دیگری ثبت شده است.", ex.Message);
         Assert.Empty(orgDb.Organizations);
     }
@@ -286,7 +286,7 @@ public class OrganizationCreateTests
         };
 
         // Act & Assert
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() => useCase.ExecuteAsync(request, Guid.NewGuid()));
+        var ex = await Assert.ThrowsAnyAsync<ArgumentException>(() => useCase.ExecuteAsync(request, Guid.NewGuid()));
         Assert.Contains("کاربری با این شماره موبایل قبلاً به سازمان دیگری اختصاص یافته است.", ex.Message);
 
         // Verify User's OrganizationId was NOT changed
@@ -323,7 +323,7 @@ public class OrganizationCreateTests
         };
 
         // Act & Assert
-        var ex = await Assert.ThrowsAsync<ArgumentException>(() => useCase.ExecuteAsync(request, Guid.NewGuid()));
+        var ex = await Assert.ThrowsAnyAsync<ArgumentException>(() => useCase.ExecuteAsync(request, Guid.NewGuid()));
         Assert.Contains(expectedMessage, ex.Message);
         Assert.Empty(orgDb.Organizations);
     }
@@ -384,7 +384,7 @@ public class OrganizationCreateTests
     }
 
     [Fact]
-    public async Task Controller_Create_WithUserAssignedToOtherOrg_Returns400BadRequest()
+    public async Task Controller_Create_WithUserAssignedToOtherOrg_Returns409Conflict()
     {
         // Arrange
         var (orgDb, identityDb) = GetInMemoryDbContexts();
@@ -435,12 +435,13 @@ public class OrganizationCreateTests
         var actionResult = await controller.Create(request, CancellationToken.None);
 
         // Assert
-        var badRequestResult = Assert.IsType<BadRequestObjectResult>(actionResult);
-        Assert.Equal(StatusCodes.Status400BadRequest, badRequestResult.StatusCode);
+        var conflictResult = Assert.IsType<ConflictObjectResult>(actionResult);
+        Assert.Equal(StatusCodes.Status409Conflict, conflictResult.StatusCode);
 
-        var problemDetails = Assert.IsType<ProblemDetails>(badRequestResult.Value);
-        Assert.Equal(StatusCodes.Status400BadRequest, problemDetails.Status);
+        var problemDetails = Assert.IsType<ProblemDetails>(conflictResult.Value);
+        Assert.Equal(StatusCodes.Status409Conflict, problemDetails.Status);
         Assert.Contains("کاربری با این شماره موبایل قبلاً به سازمان دیگری اختصاص یافته است.", problemDetails.Detail);
+        Assert.DoesNotContain("Parameter", problemDetails.Detail);
     }
 
     [Fact]

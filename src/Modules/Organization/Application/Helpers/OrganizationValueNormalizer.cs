@@ -65,6 +65,42 @@ public static class OrganizationValueNormalizer
         return normalized.Length == 0 ? null : normalized;
     }
 
+    /// <summary>
+    /// True for a normalized Iranian mobile number: exactly 11 digits that
+    /// start with <c>09</c>.
+    /// </summary>
+    public static bool IsIranianMobile(string? normalizedPhone)
+    {
+        return normalizedPhone is { Length: 11 }
+            && normalizedPhone[0] == '0'
+            && normalizedPhone[1] == '9'
+            && IsAllDigits(normalizedPhone);
+    }
+
+    /// <summary>
+    /// True for a normalized Iranian landline number: 10 or 11 digits that
+    /// start with the trunk prefix <c>0</c> (area code plus subscriber number).
+    /// </summary>
+    public static bool IsIranianLandline(string? normalizedPhone)
+    {
+        return normalizedPhone is { Length: 10 or 11 }
+            && normalizedPhone[0] == '0'
+            && IsAllDigits(normalizedPhone);
+    }
+
+    private static bool IsAllDigits(string value)
+    {
+        foreach (var character in value)
+        {
+            if (character < '0' || character > '9')
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static string NormalizeDigits(string value)
     {
         var builder = new StringBuilder(value.Length);

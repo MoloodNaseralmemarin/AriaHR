@@ -1,3 +1,4 @@
+using AriaHR.Modules.Organization.Application.Exceptions;
 using AriaHR.Modules.Organization.Application.Repositories;
 using AriaHR.Modules.Organization.Domain.Entities;
 using AriaHR.Modules.Organization.Infrastructure.Persistence;
@@ -76,25 +77,25 @@ public class BranchRepository : IBranchRepository
         return message.Contains("IX_Branches_", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static ArgumentException CreateDuplicateException(DbUpdateException exception)
+    private static DuplicateCenterException CreateDuplicateException(DbUpdateException exception)
     {
         var message = exception.InnerException?.Message ?? exception.Message;
 
         if (message.Contains("IX_Branches_OrganizationId_Name", StringComparison.OrdinalIgnoreCase))
         {
-            return new ArgumentException("مرکزی با این نام قبلاً ثبت شده است.", "Name", exception);
+            return new DuplicateCenterException("مرکزی با این نام قبلاً ثبت شده است.", "Name", exception);
         }
 
         if (message.Contains("IX_Branches_OrganizationId_Code", StringComparison.OrdinalIgnoreCase))
         {
-            return new ArgumentException("کدی با این مقدار قبلاً برای مرکز دیگری ثبت شده است.", "Code", exception);
+            return new DuplicateCenterException("کدی با این مقدار قبلاً برای مرکز دیگری ثبت شده است.", "Code", exception);
         }
 
         if (message.Contains("IX_Branches_OrganizationId_Email", StringComparison.OrdinalIgnoreCase))
         {
-            return new ArgumentException("ایمیل وارد شده قبلاً برای مرکز دیگری ثبت شده است.", "Email", exception);
+            return new DuplicateCenterException("ایمیل وارد شده قبلاً برای مرکز دیگری ثبت شده است.", "Email", exception);
         }
 
-        return new ArgumentException("نام، کد یا ایمیل مرکز با مرکز دیگری یکسان است.", exception);
+        return new DuplicateCenterException("نام، کد یا ایمیل مرکز با مرکز دیگری یکسان است.", "Name", exception);
     }
 }
