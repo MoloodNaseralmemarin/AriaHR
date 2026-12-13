@@ -5,6 +5,7 @@ using AriaHR.Modules.Identity.API.Controllers;
 using AriaHR.Modules.Identity.Application.DTOs;
 using AriaHR.Modules.Identity.Application.Options;
 using AriaHR.Modules.Identity.Application.UseCases;
+using AriaHR.Modules.Identity.Application.UseCases.RefreshToken;
 using AriaHR.Modules.Identity.Domain.Entities;
 using AriaHR.Modules.Identity.Infrastructure.Authentication;
 using AriaHR.Modules.Identity.Infrastructure.Persistence;
@@ -90,13 +91,14 @@ public class AuthControllerTests
         var notificationService = new AuthNotificationService(NullLogger<AuthNotificationService>.Instance);
 
         var sendOtpUseCase = new SendOtpUseCase(userRepo, otpRepo, notificationService, tokenService, _otpOptions);
-        var verifyOtpUseCase = new VerifyOtpUseCase(userRepo, otpRepo, userRoleRepo, tokenService, _otpOptions);
+        var verifyOtpUseCase = new VerifyOtpUseCase(userRepo, otpRepo, userRoleRepo, tokenService, _otpOptions, refreshTokenRepo);
         var getCurrentUserUseCase = new GetCurrentUserUseCase(userRepo, userRoleRepo, organizationLookupService);
         var logoutUseCase = new LogoutUseCase(refreshTokenRepo);
+        var refreshTokenUseCase = new RefreshTokenUseCase(refreshTokenRepo, userRepo, userRoleRepo, tokenService);
 
         var env = new TestHostEnvironment { EnvironmentName = environmentName };
 
-        var controller = new AuthController(sendOtpUseCase, verifyOtpUseCase, getCurrentUserUseCase, logoutUseCase, env)
+        var controller = new AuthController(sendOtpUseCase, verifyOtpUseCase, getCurrentUserUseCase, logoutUseCase, env, refreshTokenUseCase)
         {
             ControllerContext = new ControllerContext
             {

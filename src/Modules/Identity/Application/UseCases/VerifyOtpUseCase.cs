@@ -3,6 +3,7 @@ using AriaHR.Modules.Identity.Application.DTOs;
 using AriaHR.Modules.Identity.Application.Options;
 using AriaHR.Modules.Identity.Application.Repositories;
 using AriaHR.Modules.Identity.Application.Services;
+using AriaHR.Modules.Identity.Domain.Entities;
 using Microsoft.Extensions.Options;
 
 namespace AriaHR.Modules.Identity.Application.UseCases;
@@ -20,22 +21,25 @@ public class VerifyOtpUseCase
     private readonly IUserRoleRepository _userRoleRepository;
     private readonly ITokenService _tokenService;
     private readonly OtpOptions _otpOptions;
+    private readonly IRefreshTokenRepository? _refreshTokenRepository;
 
     public VerifyOtpUseCase(
         IUserRepository userRepository,
         IOtpCodeRepository otpCodeRepository,
         IUserRoleRepository userRoleRepository,
         ITokenService tokenService,
-        IOptions<OtpOptions> otpOptions)
+        IOptions<OtpOptions> otpOptions,
+        IRefreshTokenRepository? refreshTokenRepository = null)
     {
         _userRepository = userRepository;
         _otpCodeRepository = otpCodeRepository;
         _userRoleRepository = userRoleRepository;
         _tokenService = tokenService;
         _otpOptions = otpOptions.Value;
+        _refreshTokenRepository = refreshTokenRepository;
     }
 
-    public async Task<VerifyOtpResult> ExecuteAsync(VerifyOtpRequest request, CancellationToken cancellationToken = default)
+    public async Task<VerifyOtpResult> ExecuteAsync(VerifyOtpRequest request, CancellationToken cancellationToken = default, string? clientIp = null)
     {
         if (request == null || string.IsNullOrWhiteSpace(request.PhoneNumber) || string.IsNullOrWhiteSpace(request.Code))
         {
@@ -90,6 +94,30 @@ public class VerifyOtpUseCase
         string accessToken = _tokenService.GenerateAccessToken(user, roleNames);
         var expiresAt = DateTime.UtcNow.AddMinutes(_tokenService.AccessTokenExpirationMinutes);
 
+        // Issue a refresh token for the new session so the client can renew the
+        // access token without forcing the user to log in again.
+        string? refreshToken = null;
+        DateTime? refreshTokenExpiresAt = null;
+        if (_refreshTokenRepository != null)
+        {
+            refreshToken = _tokenService.GenerateRefreshToken();
+            string refreshTokenHash = _tokenService.HashToken(refreshToken);
+            var refreshExpires = DateTime.UtcNow.AddMinutes(_tokenService.AccessTokenExpirationMinutes);
+
+            await _refreshTokenRepository.AddAsync(new AriaHR.Modules.Identity.Domain.Entities.RefreshToken
+            {
+                Id = Guid.NewGuid(),
+                UserId = user.Id,
+                TokenHash = refreshTokenHash,
+                ExpiresAtUtc = refreshExpires,
+                IsRevoked = false,
+                CreatedByIp = clientIp,
+                CreatedAtUtc = DateTime.UtcNow
+            }, cancellationToken);
+
+            refreshTokenExpiresAt = refreshExpires;
+        }
+
         var userDto = new UserResponse(
             user.Id,
             user.FirstName,
@@ -98,7 +126,7 @@ public class VerifyOtpUseCase
             roleNames,
             user.OrganizationId);
 
-        var response = new VerifyOtpResponse(accessToken, expiresAt, userDto);
+        var response = new VerifyOtpResponse(accessToken, expiresAt, userDto, refreshToken, refreshTokenExpiresAt);
 
         return new VerifyOtpResult(true, Response: response);
     }

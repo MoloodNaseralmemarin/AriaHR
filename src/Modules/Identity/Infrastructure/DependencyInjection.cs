@@ -2,6 +2,7 @@ using AriaHR.Modules.Identity.Application.Options;
 using AriaHR.Modules.Identity.Application.Repositories;
 using AriaHR.Modules.Identity.Application.Services;
 using AriaHR.Modules.Identity.Application.UseCases;
+using AriaHR.Modules.Identity.Application.UseCases.RefreshToken;
 using AriaHR.Modules.Identity.Infrastructure.Authentication;
 using AriaHR.Modules.Identity.Infrastructure.Persistence;
 using AriaHR.Modules.Identity.Infrastructure.Repositories;
@@ -63,6 +64,7 @@ public static class DependencyInjection
         services.AddScoped<VerifyOtpUseCase>();
         services.AddScoped<GetCurrentUserUseCase>();
         services.AddScoped<LogoutUseCase>();
+        services.AddScoped<RefreshTokenUseCase>();
         services.AddScoped<IGetCenterManagersUseCase, GetCenterManagersUseCase>();
 
         return services;

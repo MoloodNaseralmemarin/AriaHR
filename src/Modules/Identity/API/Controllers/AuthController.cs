@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using AriaHR.Modules.Identity.Application.DTOs;
 using AriaHR.Modules.Identity.Application.UseCases;
+using AriaHR.Modules.Identity.Application.UseCases.RefreshToken;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -16,20 +17,47 @@ public class AuthController : ControllerBase
     private readonly VerifyOtpUseCase _verifyOtpUseCase;
     private readonly GetCurrentUserUseCase _getCurrentUserUseCase;
     private readonly LogoutUseCase _logoutUseCase;
+    private readonly RefreshTokenUseCase? _refreshTokenUseCase;
     private readonly IHostEnvironment _env;
 
+    // Backward-compatible constructor used by older callers and tests.
     public AuthController(
         SendOtpUseCase sendOtpUseCase,
         VerifyOtpUseCase verifyOtpUseCase,
         GetCurrentUserUseCase getCurrentUserUseCase,
         LogoutUseCase logoutUseCase,
         IHostEnvironment env)
+        : this(sendOtpUseCase, verifyOtpUseCase, getCurrentUserUseCase, logoutUseCase, env, null)
+    {
+    }
+
+    // Constructor used when a refresh-token use case is available.
+    public AuthController(
+        SendOtpUseCase sendOtpUseCase,
+        VerifyOtpUseCase verifyOtpUseCase,
+        GetCurrentUserUseCase getCurrentUserUseCase,
+        LogoutUseCase logoutUseCase,
+        IHostEnvironment env,
+        RefreshTokenUseCase? refreshTokenUseCase)
     {
         _sendOtpUseCase = sendOtpUseCase;
         _verifyOtpUseCase = verifyOtpUseCase;
         _getCurrentUserUseCase = getCurrentUserUseCase;
         _logoutUseCase = logoutUseCase;
         _env = env;
+        _refreshTokenUseCase = refreshTokenUseCase;
+    }
+
+    // Alternative ordering: refresh use case before the host environment.
+    public AuthController(
+        SendOtpUseCase sendOtpUseCase,
+        VerifyOtpUseCase verifyOtpUseCase,
+        GetCurrentUserUseCase getCurrentUserUseCase,
+        LogoutUseCase logoutUseCase,
+        RefreshTokenUseCase refreshTokenUseCase,
+        IHostEnvironment env)
+        : this(sendOtpUseCase, verifyOtpUseCase, getCurrentUserUseCase, logoutUseCase, env, refreshTokenUseCase)
+    {
     }
 
     [HttpPost("send-otp")]
@@ -100,6 +128,36 @@ public class AuthController : ControllerBase
         }
 
         return Ok(result.Response);
+    }
+
+    [HttpPost("refresh")]
+    [HttpPost("refresh-token")]
+    [AllowAnonymous]
+    [ProducesResponseType(typeof(AuthenticationResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> RefreshToken(
+        [FromBody] RefreshTokenRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (_refreshTokenUseCase == null)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new ProblemDetails
+            {
+                Status = StatusCodes.Status503ServiceUnavailable,
+                Title = "سرویس تازه‌سازی توکن در دسترس نیست",
+                Detail = "Refresh token service is not configured."
+            });
+        }
+
+        var clientIp = HttpContext.Connection.RemoteIpAddress?.ToString();
+        var result = await _refreshTokenUseCase.ExecuteAsync(request, clientIp, cancellationToken);
+
+        if (result == null)
+        {
+            return Unauthorized(new { Message = "Invalid or expired refresh token." });
+        }
+
+        return Ok(result);
     }
 
     [HttpGet("me")]
