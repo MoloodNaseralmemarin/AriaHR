@@ -20,18 +20,6 @@ public class AuthController : ControllerBase
     private readonly RefreshTokenUseCase? _refreshTokenUseCase;
     private readonly IHostEnvironment _env;
 
-    // Backward-compatible constructor used by older callers and tests.
-    public AuthController(
-        SendOtpUseCase sendOtpUseCase,
-        VerifyOtpUseCase verifyOtpUseCase,
-        GetCurrentUserUseCase getCurrentUserUseCase,
-        LogoutUseCase logoutUseCase,
-        IHostEnvironment env)
-        : this(sendOtpUseCase, verifyOtpUseCase, getCurrentUserUseCase, logoutUseCase, env, null)
-    {
-    }
-
-    // Constructor used when a refresh-token use case is available.
     public AuthController(
         SendOtpUseCase sendOtpUseCase,
         VerifyOtpUseCase verifyOtpUseCase,
@@ -46,18 +34,6 @@ public class AuthController : ControllerBase
         _logoutUseCase = logoutUseCase;
         _env = env;
         _refreshTokenUseCase = refreshTokenUseCase;
-    }
-
-    // Alternative ordering: refresh use case before the host environment.
-    public AuthController(
-        SendOtpUseCase sendOtpUseCase,
-        VerifyOtpUseCase verifyOtpUseCase,
-        GetCurrentUserUseCase getCurrentUserUseCase,
-        LogoutUseCase logoutUseCase,
-        RefreshTokenUseCase refreshTokenUseCase,
-        IHostEnvironment env)
-        : this(sendOtpUseCase, verifyOtpUseCase, getCurrentUserUseCase, logoutUseCase, env, refreshTokenUseCase)
-    {
     }
 
     [HttpPost("send-otp")]
