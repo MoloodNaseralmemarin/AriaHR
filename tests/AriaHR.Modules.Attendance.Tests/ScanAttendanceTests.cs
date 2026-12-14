@@ -419,6 +419,44 @@ public class ScanAttendanceTests
     }
 
     [Fact]
+    public async Task Scan_TwoFullSessionsOnTheSameDay_AreRecordedIndependently()
+    {
+        // The day has no session limit: every check-out closes one session and the next
+        // check-in opens a new record instead of overwriting the previous one.
+        using var harness = CreateHarness();
+
+        await harness.UseCase.ExecuteAsync(BuildRequest(action: "CheckIn"));
+        await harness.UseCase.ExecuteAsync(BuildRequest(accuracyMeters: 2, action: "CheckOut"));
+        await harness.UseCase.ExecuteAsync(BuildRequest(accuracyMeters: 3, action: "CheckIn"));
+        await harness.UseCase.ExecuteAsync(BuildRequest(accuracyMeters: 4, action: "CheckOut"));
+
+        var records = await harness.Db.AttendanceRecords
+            .OrderBy(record => record.CheckInTime)
+            .ToListAsync();
+
+        Assert.Equal(2, records.Count);
+        Assert.NotEqual(records[0].Id, records[1].Id);
+        Assert.All(records, record => Assert.NotNull(record.CheckOutTime));
+        Assert.All(records, record => Assert.Equal("Completed", record.Status));
+        Assert.True(records[0].CheckOutTime <= records[1].CheckInTime);
+    }
+
+    [Fact]
+    public async Task Scan_CheckInTwiceWithoutCheckOut_KeepsOneOpenRecord()
+    {
+        using var harness = CreateHarness();
+
+        await harness.UseCase.ExecuteAsync(BuildRequest(action: "CheckIn"));
+
+        var ex = await Assert.ThrowsAsync<AttendanceScanException>(() =>
+            harness.UseCase.ExecuteAsync(BuildRequest(accuracyMeters: 2, action: "CheckIn")));
+
+        Assert.Equal(AttendanceErrorCodes.DuplicateAttendance, ex.Code);
+        var record = await harness.Db.AttendanceRecords.SingleAsync();
+        Assert.Null(record.CheckOutTime);
+    }
+
+    [Fact]
     public async Task Scan_InvalidAttendanceAction_IsRejected()
     {
         using var harness = CreateHarness();
