@@ -22,7 +22,7 @@ public class CheckOutUseCase : ICheckOutUseCase
     private readonly IEmployeeLookupService _employeeLookupService;
     private readonly IAttendanceAuthenticationService _authenticationService;
     private readonly ILeaveLookupService? _leaveLookupService;
-    private readonly ITrustedDeviceService _trustedDeviceService;
+    private readonly ITrustedDeviceService? _trustedDeviceService;
 
     public CheckOutUseCase(
         IAttendanceRecordRepository repository,

@@ -4,6 +4,7 @@ using AriaHR.Modules.Identity.Application.Options;
 using AriaHR.Modules.Identity.Application.Repositories;
 using AriaHR.Modules.Identity.Application.Services;
 using AriaHR.Modules.Identity.Domain.Entities;
+using AriaHR.Shared.Services;
 using Microsoft.Extensions.Options;
 
 namespace AriaHR.Modules.Identity.Application.UseCases;
@@ -22,6 +23,8 @@ public class VerifyOtpUseCase
     private readonly ITokenService _tokenService;
     private readonly OtpOptions _otpOptions;
     private readonly IRefreshTokenRepository? _refreshTokenRepository;
+    private readonly IEmployeeLookupService? _employeeLookupService;
+    private readonly ITrustedDeviceService? _trustedDeviceService;
 
     public VerifyOtpUseCase(
         IUserRepository userRepository,
@@ -29,7 +32,9 @@ public class VerifyOtpUseCase
         IUserRoleRepository userRoleRepository,
         ITokenService tokenService,
         IOptions<OtpOptions> otpOptions,
-        IRefreshTokenRepository? refreshTokenRepository = null)
+        IRefreshTokenRepository? refreshTokenRepository = null,
+        IEmployeeLookupService? employeeLookupService = null,
+        ITrustedDeviceService? trustedDeviceService = null)
     {
         _userRepository = userRepository;
         _otpCodeRepository = otpCodeRepository;
@@ -37,6 +42,8 @@ public class VerifyOtpUseCase
         _tokenService = tokenService;
         _otpOptions = otpOptions.Value;
         _refreshTokenRepository = refreshTokenRepository;
+        _employeeLookupService = employeeLookupService;
+        _trustedDeviceService = trustedDeviceService;
     }
 
     public async Task<VerifyOtpResult> ExecuteAsync(VerifyOtpRequest request, CancellationToken cancellationToken = default, string? clientIp = null)
@@ -90,6 +97,41 @@ public class VerifyOtpUseCase
 
         var roles = await _userRoleRepository.GetRolesByUserIdAsync(user.Id, cancellationToken);
         var roleNames = roles.Select(r => r.Name).ToList();
+
+        // First login: automatically register the device used for login.
+        // Registration only happens when no active trusted device exists; an existing device is never
+        // silently replaced by logging in from another device.
+        if (!string.IsNullOrWhiteSpace(request.DeviceId) && _trustedDeviceService != null)
+        {
+            try
+            {
+                Guid? employeeId = null;
+                if (_employeeLookupService != null)
+                {
+                    var details = await _employeeLookupService.GetEmployeeDetailsByUserIdAsync(user.Id, cancellationToken);
+                    if (details.HasValue)
+                    {
+                        employeeId = details.Value.EmployeeId;
+                    }
+                }
+
+                if (employeeId.HasValue)
+                {
+                    try
+                    {
+                        await _trustedDeviceService.RegisterDeviceAsync(employeeId.Value, request.DeviceId, cancellationToken);
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // Already has an active trusted device; do not replace.
+                    }
+                }
+            }
+            catch
+            {
+                // Do not block login on device registration failure.
+            }
+        }
 
         string accessToken = _tokenService.GenerateAccessToken(user, roleNames);
         var expiresAt = DateTime.UtcNow.AddMinutes(_tokenService.AccessTokenExpirationMinutes);

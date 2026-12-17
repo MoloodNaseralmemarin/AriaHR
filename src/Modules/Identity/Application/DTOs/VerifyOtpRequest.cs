@@ -1,3 +1,10 @@
 namespace AriaHR.Modules.Identity.Application.DTOs;
 
-public record VerifyOtpRequest(string PhoneNumber, string Code);
+/// <summary>
+/// Request to verify an OTP code. Device fields are optional and are used to bind a trusted device on first login.
+/// </summary>
+public record VerifyOtpRequest(
+    string PhoneNumber,
+    string Code,
+    string? DeviceId = null,
+    string? DeviceInfo = null);

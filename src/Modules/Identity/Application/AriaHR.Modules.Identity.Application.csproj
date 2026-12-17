@@ -5,6 +5,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\..\Shared\AriaHR.Shared\AriaHR.Shared.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Domain\AriaHR.Modules.Identity.Domain.csproj" />
   </ItemGroup>
 
