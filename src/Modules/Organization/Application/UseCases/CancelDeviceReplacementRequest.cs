@@ -14,13 +14,16 @@ namespace AriaHR.Modules.Organization.Application.UseCases;
 public class CancelDeviceReplacementRequest : ICancelDeviceReplacementRequestUseCase
 {
     private readonly IDeviceReplacementRequestRepository _repository;
+    private readonly IEmployeeLookupService _employeeLookupService;
     private readonly ICurrentUserService _currentUserService;
 
     public CancelDeviceReplacementRequest(
         IDeviceReplacementRequestRepository repository,
+        IEmployeeLookupService employeeLookupService,
         ICurrentUserService currentUserService)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
+        _employeeLookupService = employeeLookupService ?? throw new ArgumentNullException(nameof(employeeLookupService));
         _currentUserService = currentUserService ?? throw new ArgumentNullException(nameof(currentUserService));
     }
 
@@ -55,8 +58,13 @@ public class CancelDeviceReplacementRequest : ICancelDeviceReplacementRequestUse
         }
         else
         {
-            // Employee can only cancel their own request
-            isAuthorized = request.EmployeeId == cancellingUserId;
+            // Employee can only cancel their own request.
+            // The claim holds the user id, so map it to the employee id first.
+            var employeeDetails = await _employeeLookupService.GetEmployeeDetailsByUserIdAsync(
+                cancellingUserId,
+                cancellationToken);
+
+            isAuthorized = employeeDetails.HasValue && request.EmployeeId == employeeDetails.Value.EmployeeId;
         }
 
         if (!isAuthorized)

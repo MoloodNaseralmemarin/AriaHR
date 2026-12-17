@@ -17,7 +17,7 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.0-preview.1.25081.1")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -94,6 +94,9 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<bool?>("DeviceValidated")
+                        .HasColumnType("bit");
+
                     b.Property<Guid>("EmployeeId")
                         .HasColumnType("uniqueidentifier");
 
@@ -127,6 +130,9 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<Guid?>("TrustedDeviceId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("datetime2");
 
@@ -138,6 +144,10 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("EmployeeId")
+                        .IsUnique()
+                        .HasFilter("[CheckOutTime] IS NULL AND [IsDeleted] = 0");
+
                     b.HasIndex("EmployeeId", "CheckInIdempotencyKey")
                         .IsUnique()
                         .HasFilter("[CheckInIdempotencyKey] IS NOT NULL");
@@ -147,6 +157,8 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
                         .HasFilter("[CheckOutIdempotencyKey] IS NOT NULL");
 
                     b.HasIndex("EmployeeId", "CheckOutTime");
+
+                    b.HasIndex("EmployeeId", "TrustedDeviceId");
 
                     b.HasIndex("OrganizationId", "EmployeeId", "CheckInTime");
 

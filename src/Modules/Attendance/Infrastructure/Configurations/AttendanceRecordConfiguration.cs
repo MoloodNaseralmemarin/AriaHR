@@ -33,9 +33,6 @@ public sealed class AttendanceRecordConfiguration : IEntityTypeConfiguration<Att
         builder.Property(x => x.CheckOutIdempotencyKey)
             .HasMaxLength(100);
 
-        builder.Property(x => x.TrustedDeviceId)
-            .HasMaxLength(100);
-
         builder.HasIndex(x => new { x.OrganizationId, x.EmployeeId, x.CheckInTime });
         builder.HasIndex(x => new { x.EmployeeId, x.CheckOutTime });
 

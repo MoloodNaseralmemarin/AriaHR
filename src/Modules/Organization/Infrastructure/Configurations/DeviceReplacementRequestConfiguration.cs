@@ -33,7 +33,7 @@ public sealed class DeviceReplacementRequestConfiguration : IEntityTypeConfigura
         // An employee cannot have multiple pending requests
         builder.HasIndex(x => new { x.EmployeeId, x.Status })
             .IsUnique()
-            .HasFilter("[Status] = 'Pending'");
+            .HasFilter("[Status] = 0");
 
         builder.HasOne(x => x.Employee)
             .WithMany()

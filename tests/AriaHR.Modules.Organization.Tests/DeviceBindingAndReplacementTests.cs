@@ -152,7 +152,6 @@ public class DeviceBindingAndReplacementTests
 
         var approve = new ApproveDeviceReplacementRequest(
             requestRepository,
-            deviceService,
             new FakeCurrentUser
             {
                 UserId = managerId,
@@ -197,7 +196,6 @@ public class DeviceBindingAndReplacementTests
 
         var approve = new ApproveDeviceReplacementRequest(
             requestRepository,
-            deviceService,
             new FakeCurrentUser
             {
                 UserId = Guid.NewGuid(),
@@ -254,5 +252,84 @@ public class DeviceBindingAndReplacementTests
         Assert.Equal(managerId, result.RejectedByUserId);
         Assert.True(await deviceService.ValidateDeviceAsync(employeeId, "device-A"));
         Assert.False(await deviceService.ValidateDeviceAsync(employeeId, "device-B"));
+    }
+
+    [Fact]
+    public async Task CancelReplacement_EmployeeResolvesOwnRequestFromUserId_MarksCancelled()
+    {
+        using var context = CreateContext();
+        var deviceService = new TrustedDeviceService(new TrustedDeviceRepository(context));
+        var requestRepository = new DeviceReplacementRequestRepository(context);
+        var employeeId = Guid.NewGuid();
+        var orgId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        await deviceService.RegisterDeviceAsync(employeeId, "device-A");
+
+        var submit = new SubmitDeviceReplacementRequest(
+            requestRepository,
+            deviceService,
+            new FakeEmployeeLookup { EmployeeId = employeeId, OrganizationId = orgId },
+            new FakeCurrentUser { UserId = userId, OrganizationId = orgId });
+
+        var pending = await submit.ExecuteAsync(new SubmitDeviceReplacementRequestDto
+        {
+            NewDeviceId = "device-B",
+            ReplacementReason = "گوشی جدید"
+        });
+
+        var cancel = new CancelDeviceReplacementRequest(
+            requestRepository,
+            new FakeEmployeeLookup { EmployeeId = employeeId, OrganizationId = orgId },
+            new FakeCurrentUser { UserId = userId, OrganizationId = orgId, Roles = new List<string> { "Employee" } });
+
+        var result = await cancel.ExecuteAsync(pending.Id, userId);
+
+        Assert.Equal(DeviceReplacementRequestDto.DeviceReplacementRequestStatus.Cancelled, result.Status);
+        Assert.True(await deviceService.ValidateDeviceAsync(employeeId, "device-A"));
+    }
+
+    [Fact]
+    public async Task ApproveReplacement_Failure_DoesNotLeavePartialChange()
+    {
+        using var context = CreateContext();
+        var requestRepository = new DeviceReplacementRequestRepository(context);
+        var deviceService = new TrustedDeviceService(new TrustedDeviceRepository(context));
+        var employeeId = Guid.NewGuid();
+        var orgId = Guid.NewGuid();
+        await deviceService.RegisterDeviceAsync(employeeId, "device-A");
+
+        var submit = new SubmitDeviceReplacementRequest(
+            requestRepository,
+            deviceService,
+            new FakeEmployeeLookup { EmployeeId = employeeId, OrganizationId = orgId },
+            new FakeCurrentUser { UserId = Guid.NewGuid(), OrganizationId = orgId });
+
+        var pending = await submit.ExecuteAsync(new SubmitDeviceReplacementRequestDto
+        {
+            NewDeviceId = "device-B",
+            ReplacementReason = "گوشی جدید"
+        });
+
+        // Remove the active device to force the swap to fail.
+        var active = await context.TrustedDevices.SingleAsync(x => x.EmployeeId == employeeId);
+        context.TrustedDevices.Remove(active);
+        await context.SaveChangesAsync();
+
+        var approve = new ApproveDeviceReplacementRequest(
+            requestRepository,
+            new FakeCurrentUser
+            {
+                UserId = Guid.NewGuid(),
+                OrganizationId = orgId,
+                Roles = new List<string> { "CenterManager" }
+            });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => approve.ExecuteAsync(
+            new ApproveDeviceReplacementRequestDto { RequestId = pending.Id, NewDeviceId = "device-B" }));
+
+        context.ChangeTracker.Clear();
+        var stored = await context.DeviceReplacementRequests.SingleAsync(x => x.Id == pending.Id);
+        Assert.Equal(DeviceReplacementRequest.DeviceReplacementRequestStatus.Pending, stored.Status);
+        Assert.False(await context.TrustedDevices.AnyAsync(x => x.EmployeeId == employeeId && x.DeviceId == "device-B"));
     }
 }

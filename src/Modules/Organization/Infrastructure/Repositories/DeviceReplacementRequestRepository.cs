@@ -59,4 +59,80 @@ public class DeviceReplacementRequestRepository : IDeviceReplacementRequestRepos
     {
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
+
+    public async Task<DeviceReplacementRequest?> ApproveAsync(
+        Guid requestId,
+        string newDeviceId,
+        Guid managerId,
+        CancellationToken cancellationToken = default)
+    {
+        var supportsTransaction = _dbContext.Database.IsRelational();
+        await using var transaction = supportsTransaction
+            ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+
+        try
+        {
+            var request = await _dbContext.DeviceReplacementRequests
+                .FirstOrDefaultAsync(x => x.Id == requestId, cancellationToken);
+
+            if (request == null)
+            {
+                return null;
+            }
+
+            if (request.Status != DeviceReplacementRequest.DeviceReplacementRequestStatus.Pending)
+            {
+                throw new InvalidOperationException("این درخواست قبلاً پردازش شده است و قابل تصویب نیست.");
+            }
+
+            var nowUtc = DateTime.UtcNow;
+
+            // Revoke the old active trusted device (history row stays in the table).
+            var activeDevice = await _dbContext.TrustedDevices
+                .FirstOrDefaultAsync(x => x.EmployeeId == request.EmployeeId && x.RevokedAtUtc == null, cancellationToken);
+
+            if (activeDevice == null)
+            {
+                throw new InvalidOperationException("برای این کارمند دستگاه ثبت‌شده فعالی وجود ندارد.");
+            }
+
+            activeDevice.RevokedAtUtc = nowUtc;
+
+            // Activate the new trusted device.
+            var newDevice = new TrustedDevice
+            {
+                Id = Guid.NewGuid(),
+                EmployeeId = request.EmployeeId,
+                DeviceId = newDeviceId,
+                RegisteredAtUtc = nowUtc
+            };
+
+            await _dbContext.TrustedDevices.AddAsync(newDevice, cancellationToken);
+
+            // Mark the request as Approved.
+            request.Status = DeviceReplacementRequest.DeviceReplacementRequestStatus.Approved;
+            request.NewDeviceId = newDeviceId;
+            request.ApprovedByUserId = managerId;
+            request.ApprovedAtUtc = nowUtc;
+
+            await _dbContext.SaveChangesAsync(cancellationToken);
+
+            if (transaction != null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+
+            return request;
+        }
+        catch
+        {
+            if (transaction != null)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+            }
+
+            throw;
+        }
+    }
 }

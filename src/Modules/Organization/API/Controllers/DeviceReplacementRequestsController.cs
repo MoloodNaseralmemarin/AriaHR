@@ -24,6 +24,7 @@ public class DeviceReplacementRequestsController : ControllerBase
     private readonly IApproveDeviceReplacementRequestUseCase _approveRequestUseCase;
     private readonly IRejectDeviceReplacementRequestUseCase _rejectRequestUseCase;
     private readonly ICurrentUserService _currentUserService;
+    private readonly IEmployeeLookupService _employeeLookupService;
 
     public DeviceReplacementRequestsController(
         ISubmitDeviceReplacementRequestUseCase submitRequestUseCase,
@@ -31,7 +32,8 @@ public class DeviceReplacementRequestsController : ControllerBase
         ICancelDeviceReplacementRequestUseCase cancelRequestUseCase,
         IApproveDeviceReplacementRequestUseCase approveRequestUseCase,
         IRejectDeviceReplacementRequestUseCase rejectRequestUseCase,
-        ICurrentUserService currentUserService)
+        ICurrentUserService currentUserService,
+        IEmployeeLookupService employeeLookupService)
     {
         _submitRequestUseCase = submitRequestUseCase ?? throw new ArgumentNullException(nameof(submitRequestUseCase));
         _historyUseCase = historyUseCase ?? throw new ArgumentNullException(nameof(historyUseCase));
@@ -39,6 +41,7 @@ public class DeviceReplacementRequestsController : ControllerBase
         _approveRequestUseCase = approveRequestUseCase ?? throw new ArgumentNullException(nameof(approveRequestUseCase));
         _rejectRequestUseCase = rejectRequestUseCase ?? throw new ArgumentNullException(nameof(rejectRequestUseCase));
         _currentUserService = currentUserService ?? throw new ArgumentNullException(nameof(currentUserService));
+        _employeeLookupService = employeeLookupService ?? throw new ArgumentNullException(nameof(employeeLookupService));
     }
 
     /// <summary>
@@ -349,7 +352,41 @@ public class DeviceReplacementRequestsController : ControllerBase
             return Unauthorized();
         }
 
-        var result = await _historyUseCase.GetEmployeeHistoryAsync(employeeId, centerId ?? Guid.Empty, cancellationToken);
-        return Ok(result);
+        if (_currentUserService.IsInRole("SystemAdmin"))
+        {
+            var requestedCenter = centerId ?? _currentUserService.OrganizationId ?? Guid.Empty;
+            var result = await _historyUseCase.GetEmployeeHistoryAsync(employeeId, requestedCenter, cancellationToken);
+            return Ok(result);
+        }
+
+        if (_currentUserService.IsInRole("CenterManager"))
+        {
+            // Manager can only see history inside the manager's own center.
+            var managerCenter = _currentUserService.OrganizationId;
+            if (!managerCenter.HasValue || managerCenter.Value == Guid.Empty)
+            {
+                return Forbid();
+            }
+
+            var result = await _historyUseCase.GetEmployeeHistoryAsync(employeeId, managerCenter.Value, cancellationToken);
+            return Ok(result);
+        }
+
+        // Employee can only see their own history. The claim carries the user id,
+        // so resolve the real employee id and center from the lookup service.
+        var employeeDetails = await _employeeLookupService.GetEmployeeDetailsByUserIdAsync(userId, cancellationToken);
+        if (!employeeDetails.HasValue)
+        {
+            return Forbid();
+        }
+
+        var (ownEmployeeId, ownOrganizationId) = employeeDetails.Value;
+        if (ownEmployeeId != employeeId)
+        {
+            return Forbid();
+        }
+
+        var history = await _historyUseCase.GetEmployeeHistoryAsync(ownEmployeeId, ownOrganizationId, cancellationToken);
+        return Ok(history);
     }
 }

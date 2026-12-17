@@ -13,16 +13,13 @@ namespace AriaHR.Modules.Organization.Application.UseCases;
 public class ApproveDeviceReplacementRequest : IApproveDeviceReplacementRequestUseCase
 {
     private readonly IDeviceReplacementRequestRepository _repository;
-    private readonly ITrustedDeviceService _trustedDeviceService;
     private readonly ICurrentUserService _currentUserService;
 
     public ApproveDeviceReplacementRequest(
         IDeviceReplacementRequestRepository repository,
-        ITrustedDeviceService trustedDeviceService,
         ICurrentUserService currentUserService)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
-        _trustedDeviceService = trustedDeviceService ?? throw new ArgumentNullException(nameof(trustedDeviceService));
         _currentUserService = currentUserService ?? throw new ArgumentNullException(nameof(currentUserService));
     }
 
@@ -77,33 +74,34 @@ public class ApproveDeviceReplacementRequest : IApproveDeviceReplacementRequestU
             throw new InvalidOperationException("شناسه دستگاه جدید با درخواست مطابقت ندارد.");
         }
 
-        // Atomically revoke the old trusted device and activate the new one.
-        var newDevice = await _trustedDeviceService.ReplaceDeviceAsync(replacementRequest.EmployeeId, request.NewDeviceId, cancellationToken);
+        // Revoke old device, activate new device and mark the request Approved in one transaction.
+        var approved = await _repository.ApproveAsync(
+            request.RequestId,
+            request.NewDeviceId,
+            managerId,
+            cancellationToken);
 
-        // Mark the request as Approved
-        replacementRequest.Status = DeviceReplacementRequest.DeviceReplacementRequestStatus.Approved;
-        replacementRequest.ApprovedByUserId = managerId;
-        replacementRequest.ApprovedAtUtc = DateTime.UtcNow;
-        replacementRequest.NewDeviceId = newDevice.DeviceId;
-
-        await _repository.UpdateAsync(replacementRequest, cancellationToken);
-        await _repository.SaveChangesAsync(cancellationToken);
+        if (approved == null)
+        {
+            throw new InvalidOperationException("درخواست تغییر دستگاه یافت نشد.");
+        }
 
         return new DeviceReplacementRequestDto
         {
-            Id = replacementRequest.Id,
-            EmployeeId = replacementRequest.EmployeeId,
-            OldTrustedDeviceId = replacementRequest.OldTrustedDeviceId,
-            NewDeviceId = replacementRequest.NewDeviceId,
-            ReplacementReason = replacementRequest.ReplacementReason,
-            Status = (DeviceReplacementRequestDto.DeviceReplacementRequestStatus)replacementRequest.Status,
-            RejectionReason = replacementRequest.RejectionReason,
-            ApprovedByUserId = replacementRequest.ApprovedByUserId,
-            ApprovedAtUtc = replacementRequest.ApprovedAtUtc,
-            RejectedByUserId = replacementRequest.RejectedByUserId,
-            RejectedAtUtc = replacementRequest.RejectedAtUtc,
-            CreatedAtUtc = replacementRequest.CreatedAtUtc,
-            OrganizationId = replacementRequest.OrganizationId
+            Id = approved.Id,
+            EmployeeId = approved.EmployeeId,
+            OldTrustedDeviceId = approved.OldTrustedDeviceId,
+            NewDeviceId = approved.NewDeviceId,
+            ReplacementReason = approved.ReplacementReason,
+            Status = (DeviceReplacementRequestDto.DeviceReplacementRequestStatus)approved.Status,
+            RejectionReason = approved.RejectionReason,
+            ApprovedByUserId = approved.ApprovedByUserId,
+            ApprovedAtUtc = approved.ApprovedAtUtc,
+            RejectedByUserId = approved.RejectedByUserId,
+            RejectedAtUtc = approved.RejectedAtUtc,
+            CancelledAtUtc = approved.CancelledAtUtc,
+            CreatedAtUtc = approved.CreatedAtUtc,
+            OrganizationId = approved.OrganizationId
         };
     }
 }
