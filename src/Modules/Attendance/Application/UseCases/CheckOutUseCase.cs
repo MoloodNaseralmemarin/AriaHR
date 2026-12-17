@@ -3,15 +3,17 @@ using AriaHR.Modules.Attendance.Application.Authentication;
 using AriaHR.Modules.Attendance.Application.DTOs;
 using AriaHR.Modules.Attendance.Application.Exceptions;
 using AriaHR.Modules.Attendance.Application.Repositories;
+using AriaHR.Modules.Attendance.Domain.Entities;
 using AriaHR.Shared.Services;
 
 namespace AriaHR.Modules.Attendance.Application.UseCases;
 
 /// <summary>
-/// Check-out. Authentication is delegated to <see cref="IAttendanceAuthenticationService"/>, so check-out can
+/// Check-out. Authentication is delegated to <see cref=\"IAttendanceAuthenticationService\"/>, so check-out can
 /// never be used to bypass the GPS or QR rules that apply to check-in. The verification location is the work
 /// location stored on the open attendance record, so an open record always keeps the requirements of the site
 /// where it was created.
+/// Now also enforces that check-out must use the same device as check-in.
 /// </summary>
 public class CheckOutUseCase : ICheckOutUseCase
 {
@@ -20,19 +22,22 @@ public class CheckOutUseCase : ICheckOutUseCase
     private readonly IEmployeeLookupService _employeeLookupService;
     private readonly IAttendanceAuthenticationService _authenticationService;
     private readonly ILeaveLookupService? _leaveLookupService;
+    private readonly ITrustedDeviceService _trustedDeviceService;
 
     public CheckOutUseCase(
         IAttendanceRecordRepository repository,
         ICurrentUserService currentUserService,
         IEmployeeLookupService employeeLookupService,
         IAttendanceAuthenticationService authenticationService,
-        ILeaveLookupService? leaveLookupService = null)
+        ILeaveLookupService? leaveLookupService = null,
+        ITrustedDeviceService? trustedDeviceService = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _currentUserService = currentUserService ?? throw new ArgumentNullException(nameof(currentUserService));
         _employeeLookupService = employeeLookupService ?? throw new ArgumentNullException(nameof(employeeLookupService));
         _authenticationService = authenticationService ?? throw new ArgumentNullException(nameof(authenticationService));
         _leaveLookupService = leaveLookupService;
+        _trustedDeviceService = trustedDeviceService;
     }
 
     public async Task<AttendanceRecordDto> ExecuteAsync(CheckOutRequest request, CancellationToken cancellationToken = default)
@@ -72,7 +77,33 @@ public class CheckOutUseCase : ICheckOutUseCase
             throw new InvalidOperationException("تردد ورودی فعال برای خروج یافت نشد.");
         }
 
-        // Identical authentication requirements as check-in, bound to the work location of the open record.
+        // Check device binding: check-out must use the same device as check-in
+        if (_trustedDeviceService != null)
+        {
+            var checkInDevice = await _trustedDeviceService.GetActiveDeviceAsync(employeeId, cancellationToken);
+
+            if (checkInDevice != null)
+            {
+                bool deviceMatches = await _trustedDeviceService.ValidateDeviceAsync(
+                    employeeId,
+                    request.DeviceId ?? string.Empty,
+                    cancellationToken);
+
+                if (!deviceMatches)
+                {
+                    // Reject check-out from a different device
+                    throw new AttendanceScanException(
+                        AttendanceErrorCodes.DeviceMismatch,
+                        "برای ثبت خروج، باید از همان دستگاهی استفاده کنید که ورود خود را با آن ثبت کرده‌اید.",
+                        400);
+                }
+            }
+        }
+
+        // Step 1: Perform attendance authentication (GPS + QR validation)
+        // Use the work location from the open record for validation
+        var verificationWorkLocation = activeRecord.WorkLocationId ?? request.WorkLocationId;
+
         var authentication = await _authenticationService.AuthenticateAsync(
             organizationId,
             ResolveVerificationWorkLocation(request.WorkLocationId, activeRecord.WorkLocationId),
@@ -99,19 +130,26 @@ public class CheckOutUseCase : ICheckOutUseCase
         {
             activeRecord.DeviceInfo = string.IsNullOrWhiteSpace(activeRecord.DeviceInfo)
                 ? request.DeviceInfo
-                : $"{activeRecord.DeviceInfo} | Checkout: {request.DeviceInfo}";
+                : activeRecord.DeviceInfo + " | Checkout: " + request.DeviceInfo;
         }
 
         if (!string.IsNullOrWhiteSpace(request.Notes))
         {
             activeRecord.Notes = string.IsNullOrWhiteSpace(activeRecord.Notes)
                 ? request.Notes
-                : $"{activeRecord.Notes}\nCheckout Note: {request.Notes}";
+                : activeRecord.Notes + "\nCheckout Note: " + request.Notes;
         }
 
         if (activeRecord.Status != "Approved")
         {
             activeRecord.Status = "Completed";
+        }
+
+        // Update the trusted device ID on the record
+        if (_trustedDeviceService != null)
+        {
+            var checkInDevice = await _trustedDeviceService.GetActiveDeviceAsync(employeeId, cancellationToken);
+            activeRecord.TrustedDeviceId = checkInDevice?.Id;
         }
 
         await _repository.UpdateAsync(activeRecord, cancellationToken);
@@ -142,7 +180,7 @@ public class CheckOutUseCase : ICheckOutUseCase
         {
             throw new AttendanceScanException(
                 AttendanceErrorCodes.WorkLocationMismatch,
-                "ثبت خروج باید در همان محل کاری انجام شود که ورود در آن ثبت شده است.",
+                "ثبتCheckout باید در همان محل کاری انجام شود که ورود در آن ثبت شده است.",
                 400);
         }
 

@@ -4,6 +4,7 @@ namespace AriaHR.Modules.Attendance.Domain.Entities;
 
 /// <summary>
 /// AttendanceRecord entity recording attendance transactions.
+/// Now includes device binding information for trust validation.
 /// </summary>
 public class AttendanceRecord : BaseEntity
 {
@@ -33,4 +34,14 @@ public class AttendanceRecord : BaseEntity
     public string? Notes { get; set; }
     public Guid? ApprovedBy { get; set; }
     public DateTime? ApprovedAt { get; set; }
+
+    /// <summary>
+    /// The trusted device that was used for this attendance operation, if any.
+    /// </summary>
+    public Guid? TrustedDeviceId { get; set; }
+
+    /// <summary>
+    /// Indicates whether the device was validated against the employee's active trusted device.
+    /// </summary>
+    public bool? DeviceValidated { get; set; }
 }

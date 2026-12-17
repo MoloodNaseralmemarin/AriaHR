@@ -9,9 +9,10 @@ using AriaHR.Shared.Services;
 namespace AriaHR.Modules.Attendance.Application.UseCases;
 
 /// <summary>
-/// Check-in. Authentication is delegated to <see cref="IAttendanceAuthenticationService"/>, so this endpoint
-/// applies exactly the same rules as <see cref="ScanAttendanceUseCase"/>: the verification mode of the work
+/// Check-in. Authentication is delegated to <see cref=\"IAttendanceAuthenticationService\"/>, so this endpoint
+/// applies exactly the same rules as <see cref=\"ScanAttendanceUseCase\"/>: the verification mode of the work
 /// location the employee selected decides whether a QR code is required, and GPS is always validated server-side.
+/// Now also handles automatic device binding on first successful check-in.
 /// </summary>
 public class CheckInUseCase : ICheckInUseCase
 {
@@ -20,19 +21,22 @@ public class CheckInUseCase : ICheckInUseCase
     private readonly IEmployeeLookupService _employeeLookupService;
     private readonly IAttendanceAuthenticationService _authenticationService;
     private readonly ILeaveLookupService? _leaveLookupService;
+    private readonly ITrustedDeviceService _trustedDeviceService;
 
     public CheckInUseCase(
         IAttendanceRecordRepository repository,
         ICurrentUserService currentUserService,
         IEmployeeLookupService employeeLookupService,
         IAttendanceAuthenticationService authenticationService,
-        ILeaveLookupService? leaveLookupService = null)
+        ILeaveLookupService? leaveLookupService = null,
+        ITrustedDeviceService? trustedDeviceService = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _currentUserService = currentUserService ?? throw new ArgumentNullException(nameof(currentUserService));
         _employeeLookupService = employeeLookupService ?? throw new ArgumentNullException(nameof(employeeLookupService));
         _authenticationService = authenticationService ?? throw new ArgumentNullException(nameof(authenticationService));
         _leaveLookupService = leaveLookupService;
+        _trustedDeviceService = trustedDeviceService;
     }
 
     public async Task<AttendanceRecordDto> ExecuteAsync(CheckInRequest request, CancellationToken cancellationToken = default)
@@ -72,6 +76,7 @@ public class CheckInUseCase : ICheckInUseCase
             throw new InvalidOperationException("کاربر دارای یک ورود فعال است و باید ابتدا خروج ثبت کند.");
         }
 
+        // Step 1: Perform attendance authentication (GPS + QR validation)
         var authentication = await _authenticationService.AuthenticateAsync(
             organizationId,
             request.WorkLocationId,
@@ -80,6 +85,45 @@ public class CheckInUseCase : ICheckInUseCase
             nowUtc,
             requireClientTimestamp: false,
             cancellationToken);
+
+        // Step 2: Check if employee has an active trusted device
+        bool hasActiveDevice = false;
+        if (_trustedDeviceService != null)
+        {
+            hasActiveDevice = await _trustedDeviceService.ValidateDeviceAsync(employeeId, request.DeviceId ?? string.Empty, cancellationToken);
+        }
+
+        // Step 3: Automatic device registration on first check-in
+        // If no active device exists, bind the current device automatically
+        if (!hasActiveDevice && !string.IsNullOrWhiteSpace(request.DeviceId) && _trustedDeviceService != null)
+        {
+            try
+            {
+                await _trustedDeviceService.RegisterDeviceAsync(employeeId, request.DeviceId, cancellationToken);
+                hasActiveDevice = true;
+            }
+            catch (InvalidOperationException)
+            {
+                // Race condition: another request just registered a device
+                // Re-validate after the race
+                hasActiveDevice = await _trustedDeviceService.ValidateDeviceAsync(employeeId, request.DeviceId ?? string.Empty, cancellationToken);
+            }
+        }
+
+        // Step 4: If device validation failed and employee has an active different device, reject
+        if (!hasActiveDevice && _trustedDeviceService != null)
+        {
+            // Check if employee has any active trusted device
+            var activeDevice = await _trustedDeviceService.GetActiveDeviceAsync(employeeId, cancellationToken);
+            if (activeDevice != null)
+            {
+                // Employee has an active device but it doesn't match - reject check-in
+                throw new AttendanceScanException(
+                    AttendanceErrorCodes.DeviceMismatch,
+                    "این حساب کاربری به دستگاه دیگری متصل است. برای ثبت تردد، لطفاً از دستگاه ثبت‌شده خود استفاده کنید.",
+                    403);
+            }
+        }
 
         var record = new AttendanceRecord
         {
@@ -100,7 +144,10 @@ public class CheckInUseCase : ICheckInUseCase
             DeviceInfo = request.DeviceInfo,
             IPAddress = request.IPAddress,
             Notes = request.Notes,
-            CreatedAtUtc = DateTime.UtcNow
+            CreatedAtUtc = DateTime.UtcNow,
+            // Store the trusted device ID if we have one
+            TrustedDeviceId = hasActiveDevice ? (await _trustedDeviceService?.GetActiveDeviceAsync(employeeId, cancellationToken))?.Id : null,
+            DeviceValidated = hasActiveDevice
         };
 
         await _repository.AddAsync(record, cancellationToken);
@@ -142,7 +189,9 @@ public class CheckInUseCase : ICheckInUseCase
             Notes = r.Notes,
             ApprovedBy = r.ApprovedBy,
             ApprovedAt = r.ApprovedAt,
-            CreatedAtUtc = r.CreatedAtUtc
+            CreatedAtUtc = r.CreatedAtUtc,
+            TrustedDeviceId = r.TrustedDeviceId,
+            DeviceValidated = r.DeviceValidated
         };
     }
 }

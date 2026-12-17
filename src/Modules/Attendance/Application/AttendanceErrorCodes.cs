@@ -45,4 +45,14 @@ public static class AttendanceErrorCodes
 
     /// <summary>The work location has no supported verification mode (<c>GPS_ONLY</c> / <c>QR_CODE_AND_GPS</c>).</summary>
     public const string AttendanceMethodInvalid = "ATTENDANCE_METHOD_INVALID";
+
+    public const string DeviceNotRegistered = "DeviceNotRegistered";
+    public const string DeviceMismatch = "DeviceMismatch";
+    public const string DeviceReplacementPending = "DeviceReplacementPending";
+    public const string DeviceReplacementRequestAlreadyExists = "DeviceReplacementRequestAlreadyExists";
+    public const string DeviceReplacementRequestNotFound = "DeviceReplacementRequestNotFound";
+    public const string DeviceReplacementRequestAlreadyProcessed = "DeviceReplacementRequestAlreadyProcessed";
+    public const string DeviceReplacementUnauthorized = "DeviceReplacementUnauthorized";
+    public const string DeviceProofInvalid = "DeviceProofInvalid";
+    public const string DeviceRegistrationFailed = "DeviceRegistrationFailed";
 }

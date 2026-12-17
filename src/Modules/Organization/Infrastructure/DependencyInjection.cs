@@ -1,6 +1,7 @@
 using AriaHR.Modules.Organization.Application.Options;
 using AriaHR.Modules.Organization.Application.Repositories;
 using AriaHR.Modules.Organization.Application.Services;
+using AriaHR.Modules.Organization.Application.UseCases;
 using AriaHR.Modules.Organization.Application.UseCases.CenterAttendanceMethod;
 using AriaHR.Modules.Organization.Application.UseCases.CreateEmployee;
 using AriaHR.Modules.Organization.Application.UseCases.CreateOrganization;
@@ -71,6 +72,14 @@ public static class DependencyInjection
         services.AddScoped<IEmployeeLookupService, EmployeeLookupService>();
         services.AddScoped<IOrganizationLookupService, OrganizationLookupService>();
         services.AddScoped<IWorkLocationLookupService, WorkLocationLookupService>();
+        services.AddScoped<ITrustedDeviceRepository, TrustedDeviceRepository>();
+        services.AddScoped<IDeviceReplacementRequestRepository, DeviceReplacementRequestRepository>();
+        services.AddScoped<ITrustedDeviceService, TrustedDeviceService>();
+        services.AddScoped<ISubmitDeviceReplacementRequestUseCase, SubmitDeviceReplacementRequest>();
+        services.AddScoped<IGetDeviceReplacementRequestHistoryUseCase, GetDeviceReplacementRequestHistory>();
+        services.AddScoped<ICancelDeviceReplacementRequestUseCase, CancelDeviceReplacementRequest>();
+        services.AddScoped<IApproveDeviceReplacementRequestUseCase, ApproveDeviceReplacementRequest>();
+        services.AddScoped<IRejectDeviceReplacementRequestUseCase, RejectDeviceReplacementRequest>();
         services.AddScoped<ICreateOrganizationUseCase, CreateOrganizationUseCase>();
         services.AddScoped<ICreateEmployeeUseCase, CreateEmployeeUseCase>();
         services.AddScoped<IGetEmployeesUseCase, GetEmployeesUseCase>();
