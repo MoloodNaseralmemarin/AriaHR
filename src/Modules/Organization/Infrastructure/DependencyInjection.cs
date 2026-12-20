@@ -29,6 +29,7 @@ using AriaHR.Modules.Organization.Application.UseCases.UpdateOrganizationStatus;
 using AriaHR.Modules.Organization.Infrastructure.Persistence;
 using AriaHR.Modules.Organization.Infrastructure.Repositories;
 using AriaHR.Modules.Organization.Infrastructure.Services;
+using AriaHR.Shared.Contracts.Reporting;
 using AriaHR.Shared.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -70,6 +71,7 @@ public static class DependencyInjection
         services.AddScoped<IEmployeeIdentityService, EmployeeIdentityService>();
         services.AddScoped<IOrganizationLoginLookupService, OrganizationLoginLookupService>();
         services.AddScoped<IEmployeeLookupService, EmployeeLookupService>();
+        services.AddScoped<IEmployeeReportingReadService, EmployeeReportingReadService>();
         services.AddScoped<IOrganizationLookupService, OrganizationLookupService>();
         services.AddScoped<IWorkLocationLookupService, WorkLocationLookupService>();
         services.AddScoped<ITrustedDeviceRepository, TrustedDeviceRepository>();

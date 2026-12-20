@@ -4,6 +4,8 @@ using AriaHR.Modules.Attendance.Application.Repositories;
 using AriaHR.Modules.Attendance.Application.UseCases;
 using AriaHR.Modules.Attendance.Infrastructure.Persistence;
 using AriaHR.Modules.Attendance.Infrastructure.Repositories;
+using AriaHR.Modules.Attendance.Infrastructure.Services;
+using AriaHR.Shared.Contracts.Reporting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -37,6 +39,7 @@ public static class DependencyInjection
         services.Configure<AttendancePolicyOptions>(configuration.GetSection(AttendancePolicyOptions.SectionName));
 
         services.AddScoped<IAttendanceRecordRepository, AttendanceRecordRepository>();
+        services.AddScoped<IAttendanceReportingReadService, AttendanceReportingReadService>();
         services.AddScoped<IAttendanceAuthenticationService, AttendanceAuthenticationService>();
         services.AddScoped<ICheckInUseCase, CheckInUseCase>();
         services.AddScoped<ICheckOutUseCase, CheckOutUseCase>();

@@ -23,6 +23,9 @@ using AriaHR.Modules.Notification.Infrastructure;
 using AriaHR.Modules.Requests.API;
 using AriaHR.Modules.Requests.Infrastructure;
 
+using AriaHR.Modules.Reporting.API;
+using AriaHR.Modules.Reporting.Infrastructure;
+
 using AriaHR.API.DataRepair;
 using AriaHR.API.Diagnostics;
 using AriaHR.API.Health;
@@ -67,6 +70,7 @@ builder.Services.AddAttendanceApi();
 builder.Services.AddSchedulingApi();
 builder.Services.AddRequestsApi();
 builder.Services.AddNotificationApi();
+builder.Services.AddReportingApi();
 #endregion
 
 #region DataBase Configuration
@@ -288,6 +292,8 @@ builder.Services.AddRequestsModule(
 builder.Services.AddNotificationModule(
     builder.Configuration,
     connectionString);
+
+builder.Services.AddReportingInfrastructure();
 
 #endregion
 

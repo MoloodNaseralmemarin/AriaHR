@@ -7,6 +7,7 @@ using AriaHR.Modules.Identity.Infrastructure.Authentication;
 using AriaHR.Modules.Identity.Infrastructure.Persistence;
 using AriaHR.Modules.Identity.Infrastructure.Repositories;
 using AriaHR.Modules.Identity.Infrastructure.Services;
+using AriaHR.Shared.Contracts.Reporting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -58,6 +59,7 @@ public static class DependencyInjection
         // Services
         services.AddScoped<ITokenService, JwtTokenService>();
         services.AddScoped<IAuthNotificationService, AuthNotificationService>();
+        services.AddScoped<IIdentityUserReportingReadService, IdentityUserReportingReadService>();
 
         // Use Cases
         services.AddScoped<SendOtpUseCase>();
