@@ -25,6 +25,7 @@ public class AttendanceRecord : BaseEntity
     public string? CheckOutIdempotencyKey { get; set; }
     public Guid? WorkLocationId { get; set; }
     public Guid? QRCodeId { get; set; }
+    public Guid? TrustedDeviceId { get; set; }
     public string Method { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
     public bool IsWithinGeofence { get; set; }

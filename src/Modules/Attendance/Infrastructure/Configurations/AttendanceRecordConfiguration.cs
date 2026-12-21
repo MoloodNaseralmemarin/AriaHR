@@ -36,6 +36,9 @@ public sealed class AttendanceRecordConfiguration : IEntityTypeConfiguration<Att
         builder.HasIndex(x => new { x.OrganizationId, x.EmployeeId, x.CheckInTime });
         builder.HasIndex(x => new { x.EmployeeId, x.CheckOutTime });
 
+        builder.HasIndex(x => new { x.TrustedDeviceId, x.CheckInTime })
+            .HasFilter("[TrustedDeviceId] IS NOT NULL");
+
         // Only one open (not checked-out) attendance record per employee at a time. Enforced at the
         // database level so concurrent requests cannot create duplicate active check-ins.
         builder.HasIndex(x => x.EmployeeId)

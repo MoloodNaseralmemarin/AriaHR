@@ -29,10 +29,12 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
     private readonly IEmployeeLookupService _employeeLookupService;
     private readonly IWorkLocationLookupService _workLocationLookupService;
     private readonly IAttendanceAuthenticationService _authenticationService;
+    private readonly ITrustedDeviceLookupService? _trustedDeviceLookupService;
     private readonly AttendancePolicyOptions _policyOptions;
     private readonly IShiftLookupService? _shiftLookupService;
     private readonly ILeaveLookupService? _leaveLookupService;
     private readonly ILogger<ScanAttendanceUseCase>? _logger;
+    private readonly IAttendanceTransactionCoordinator? _transactionCoordinator;
 
     public ScanAttendanceUseCase(
         IAttendanceRecordRepository repository,
@@ -43,7 +45,9 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
         IOptions<AttendancePolicyOptions> policyOptions,
         IShiftLookupService? shiftLookupService = null,
         ILeaveLookupService? leaveLookupService = null,
-        ILogger<ScanAttendanceUseCase>? logger = null)
+        ILogger<ScanAttendanceUseCase>? logger = null,
+        ITrustedDeviceLookupService? trustedDeviceLookupService = null,
+        IAttendanceTransactionCoordinator? transactionCoordinator = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _currentUserService = currentUserService ?? throw new ArgumentNullException(nameof(currentUserService));
@@ -51,6 +55,8 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
         _workLocationLookupService = workLocationLookupService ?? throw new ArgumentNullException(nameof(workLocationLookupService));
         _authenticationService = authenticationService ?? throw new ArgumentNullException(nameof(authenticationService));
         _policyOptions = policyOptions?.Value ?? new AttendancePolicyOptions();
+        _trustedDeviceLookupService = trustedDeviceLookupService;
+        _transactionCoordinator = transactionCoordinator;
         _shiftLookupService = shiftLookupService;
         _leaveLookupService = leaveLookupService;
         _logger = logger;
@@ -81,6 +87,83 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
         }
 
         var (employeeId, organizationId) = employeeDetails.Value;
+
+        Guid? verifiedDeviceId = null;
+        PendingDeviceBinding? pendingBinding = null;
+        AttendanceRecord? activeRecord = null;
+        string? deviceAttendanceAction = null;
+
+        if (_trustedDeviceLookupService != null)
+        {
+            activeRecord = await _repository.GetActiveCheckInByEmployeeIdAsync(employeeId, cancellationToken);
+            deviceAttendanceAction = ResolveAction(request.AttendanceAction, activeRecord != null);
+
+            if (!CheckInUseCase.IsDeviceRequestComplete(request.DeviceIdentifier, request.ChallengeId, request.Signature))
+            {
+                throw new AttendanceScanException(
+                    AttendanceErrorCodes.DeviceRequired,
+                    AttendanceDeviceMessages.DeviceRequired,
+                    400);
+            }
+
+            var deviceResult = await _trustedDeviceLookupService.VerifyAttendanceDeviceAsync(
+                userId,
+                employeeId,
+                organizationId,
+                request.DeviceIdentifier!,
+                request.ChallengeId!.Value,
+                request.Signature!,
+                deviceAttendanceAction,
+                activeRecord?.TrustedDeviceId,
+                cancellationToken);
+
+            if (!deviceResult.IsValid)
+            {
+                throw new AttendanceScanException(
+                    deviceResult.ErrorCode ?? AttendanceErrorCodes.DeviceNotTrusted,
+                    deviceResult.ErrorMessage ?? "دستگاه معتمد نامعتبر است.",
+                    deviceResult.StatusCode);
+            }
+
+            if (deviceResult.RequiresBinding)
+            {
+                if (deviceAttendanceAction == CheckOutAction && activeRecord?.TrustedDeviceId != null)
+                {
+                    throw new AttendanceScanException(
+                        AttendanceErrorCodes.DeviceMismatch,
+                        AttendanceDeviceMessages.CheckoutDifferentDevice,
+                        403);
+                }
+
+                pendingBinding = deviceResult.PendingBinding;
+            }
+            else
+            {
+                verifiedDeviceId = deviceResult.TrustedDeviceId;
+            }
+
+            if (activeRecord != null &&
+                deviceAttendanceAction == CheckOutAction &&
+                activeRecord.TrustedDeviceId.HasValue &&
+                verifiedDeviceId.HasValue &&
+                activeRecord.TrustedDeviceId.Value != verifiedDeviceId.Value)
+            {
+                throw new AttendanceScanException(
+                    AttendanceErrorCodes.DeviceMismatch,
+                    AttendanceDeviceMessages.CheckoutDifferentDevice,
+                    403);
+            }
+
+            if (request.DeviceId.HasValue &&
+                verifiedDeviceId.HasValue &&
+                request.DeviceId.Value != verifiedDeviceId.Value)
+            {
+                throw new AttendanceScanException(
+                    AttendanceErrorCodes.DeviceNotTrusted,
+                    "شناسه دستگاه با دستگاه ثبت‌شده مطابقت ندارد.",
+                    403);
+            }
+        }
 
         DateTime nowUtc = DateTime.UtcNow;
 
@@ -135,8 +218,16 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
                 400);
         }
 
-        var activeRecord = await _repository.GetActiveCheckInByEmployeeIdAsync(employeeId, cancellationToken);
-        string attendanceAction = ResolveAction(request.AttendanceAction, activeRecord != null);
+        string attendanceAction;
+        if (_trustedDeviceLookupService == null)
+        {
+            activeRecord = await _repository.GetActiveCheckInByEmployeeIdAsync(employeeId, cancellationToken);
+            attendanceAction = ResolveAction(request.AttendanceAction, activeRecord != null);
+        }
+        else
+        {
+            attendanceAction = deviceAttendanceAction!;
+        }
 
         if (attendanceAction == CheckInAction && activeRecord != null)
         {
@@ -193,83 +284,166 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
         // Shift assignment and working window.
         var shiftEvaluation = await ValidateShiftAsync(employeeId, attendanceAction, nowUtc, cancellationToken);
 
-        // Persist only after every validation passed.
+        // Persist only after every validation passed. Binding and attendance write share one transaction.
         if (attendanceAction == CheckInAction)
         {
-            var record = new AttendanceRecord
+            IAttendanceTransactionScope? transaction = _transactionCoordinator != null
+                ? await _transactionCoordinator.BeginAsync(cancellationToken)
+                : null;
+
+            try
             {
-                Id = Guid.NewGuid(),
-                OrganizationId = organizationId,
-                EmployeeId = employeeId,
-                CheckInTime = nowUtc,
-                CheckInLatitude = (double)request.Latitude!.Value,
-                CheckInLongitude = (double)request.Longitude!.Value,
-                CheckInAccuracy = authentication.GpsAccuracyInMeters,
-                CheckInDistanceInMeters = authentication.DistanceInMeters,
-                CheckInLocationTimestampUtc = authentication.LocationTimestampUtc,
-                CheckInIdempotencyKey = idempotencyKey,
-                WorkLocationId = authentication.WorkLocationId,
-                QRCodeId = authentication.QrCodeId,
-                Method = authentication.AttendanceRecordMethod,
-                Status = "Present",
-                IsWithinGeofence = true,
-                DeviceInfo = request.DeviceInfo,
-                Notes = request.Notes,
-                CreatedAtUtc = nowUtc
-            };
+                if (pendingBinding != null && _trustedDeviceLookupService != null)
+                {
+                    var bindResult = await _trustedDeviceLookupService.BindAttendanceDeviceAsync(
+                        userId, employeeId, organizationId, pendingBinding, cancellationToken);
 
-            await _repository.AddAsync(record, cancellationToken);
-            await _repository.SaveChangesAsync(cancellationToken);
+                    if (!bindResult.IsValid)
+                    {
+                        throw new AttendanceScanException(
+                            bindResult.ErrorCode ?? AttendanceErrorCodes.DeviceNotTrusted,
+                            bindResult.ErrorMessage ?? "ثبت دستگاه ممکن نشد.",
+                            bindResult.StatusCode);
+                    }
 
-            return AttendanceScanResponse.Ok(
-                AttendanceErrorCodes.AttendanceRegistered,
-                "حضور شما با موفقیت ثبت شد",
-                BuildData(record, authentication, CheckInAction, shiftEvaluation.IsLate, shiftEvaluation.IsEarlyDeparture, isReplay: false, shiftName: shiftEvaluation.ShiftName));
+                    verifiedDeviceId = bindResult.TrustedDeviceId;
+                }
+
+                var record = new AttendanceRecord
+                {
+                    Id = Guid.NewGuid(),
+                    OrganizationId = organizationId,
+                    EmployeeId = employeeId,
+                    CheckInTime = nowUtc,
+                    CheckInLatitude = (double)request.Latitude!.Value,
+                    CheckInLongitude = (double)request.Longitude!.Value,
+                    CheckInAccuracy = authentication.GpsAccuracyInMeters,
+                    CheckInDistanceInMeters = authentication.DistanceInMeters,
+                    CheckInLocationTimestampUtc = authentication.LocationTimestampUtc,
+                    CheckInIdempotencyKey = idempotencyKey,
+                    WorkLocationId = authentication.WorkLocationId,
+                    QRCodeId = authentication.QrCodeId,
+                    Method = authentication.AttendanceRecordMethod,
+                    Status = "Present",
+                    IsWithinGeofence = true,
+                    DeviceInfo = request.DeviceInfo,
+                    Notes = request.Notes,
+                    TrustedDeviceId = verifiedDeviceId,
+                    CreatedAtUtc = nowUtc
+                };
+
+                await _repository.AddAsync(record, cancellationToken);
+                await _repository.SaveChangesAsync(cancellationToken);
+
+                if (transaction != null)
+                {
+                    await transaction.CommitAsync(cancellationToken);
+                }
+
+                return AttendanceScanResponse.Ok(
+                    AttendanceErrorCodes.AttendanceRegistered,
+                    "حضور شما با موفقیت ثبت شد",
+                    BuildData(record, authentication, CheckInAction, shiftEvaluation.IsLate, shiftEvaluation.IsEarlyDeparture, isReplay: false, shiftName: shiftEvaluation.ShiftName));
+            }
+            finally
+            {
+                if (transaction != null)
+                {
+                    await transaction.DisposeAsync();
+                }
+            }
         }
 
         var active = activeRecord!;
-        active.CheckOutTime = nowUtc;
-        active.CheckOutLatitude = (double)request.Latitude!.Value;
-        active.CheckOutLongitude = (double)request.Longitude!.Value;
-        active.CheckOutAccuracy = authentication.GpsAccuracyInMeters;
-        active.CheckOutDistanceInMeters = authentication.DistanceInMeters;
-        active.CheckOutLocationTimestampUtc = authentication.LocationTimestampUtc;
-        active.CheckOutIdempotencyKey = idempotencyKey;
-        active.WorkLocationId ??= authentication.WorkLocationId;
+        IAttendanceTransactionScope? checkoutTransaction = _transactionCoordinator != null
+            ? await _transactionCoordinator.BeginAsync(cancellationToken)
+            : null;
 
-        if (authentication.QrCodeId.HasValue)
+        try
         {
-            active.QRCodeId ??= authentication.QrCodeId;
-        }
+            if (pendingBinding != null && _trustedDeviceLookupService != null)
+            {
+                var bindResult = await _trustedDeviceLookupService.BindAttendanceDeviceAsync(
+                    userId, employeeId, organizationId, pendingBinding, cancellationToken);
 
-        if (!string.IsNullOrWhiteSpace(request.DeviceInfo))
+                if (!bindResult.IsValid)
+                {
+                    throw new AttendanceScanException(
+                        bindResult.ErrorCode ?? AttendanceErrorCodes.DeviceNotTrusted,
+                        bindResult.ErrorMessage ?? "ثبت دستگاه ممکن نشد.",
+                        bindResult.StatusCode);
+                }
+
+                verifiedDeviceId = bindResult.TrustedDeviceId;
+            }
+
+            if (active.TrustedDeviceId.HasValue &&
+                verifiedDeviceId.HasValue &&
+                active.TrustedDeviceId.Value != verifiedDeviceId.Value)
+            {
+                throw new AttendanceScanException(
+                    AttendanceErrorCodes.DeviceMismatch,
+                    AttendanceDeviceMessages.CheckoutDifferentDevice,
+                    403);
+            }
+
+            active.CheckOutTime = nowUtc;
+            active.CheckOutLatitude = (double)request.Latitude!.Value;
+            active.CheckOutLongitude = (double)request.Longitude!.Value;
+            active.CheckOutAccuracy = authentication.GpsAccuracyInMeters;
+            active.CheckOutDistanceInMeters = authentication.DistanceInMeters;
+            active.CheckOutLocationTimestampUtc = authentication.LocationTimestampUtc;
+            active.CheckOutIdempotencyKey = idempotencyKey;
+            active.WorkLocationId ??= authentication.WorkLocationId;
+
+            if (authentication.QrCodeId.HasValue)
+            {
+                active.QRCodeId ??= authentication.QrCodeId;
+            }
+
+            if (!string.IsNullOrWhiteSpace(request.DeviceInfo))
+            {
+                active.DeviceInfo = string.IsNullOrWhiteSpace(active.DeviceInfo)
+                    ? request.DeviceInfo
+                    : $"{active.DeviceInfo} | Checkout: {request.DeviceInfo}";
+            }
+
+            if (!string.IsNullOrWhiteSpace(request.Notes))
+            {
+                active.Notes = string.IsNullOrWhiteSpace(active.Notes)
+                    ? request.Notes
+                    : $"{active.Notes}\nCheckout Note: {request.Notes}";
+            }
+
+            if (active.Status != "Approved")
+            {
+                active.Status = "Completed";
+            }
+
+            active.TrustedDeviceId ??= verifiedDeviceId;
+
+            active.UpdatedAtUtc = nowUtc;
+
+            await _repository.UpdateAsync(active, cancellationToken);
+            await _repository.SaveChangesAsync(cancellationToken);
+
+            if (checkoutTransaction != null)
+            {
+                await checkoutTransaction.CommitAsync(cancellationToken);
+            }
+
+            return AttendanceScanResponse.Ok(
+                AttendanceErrorCodes.AttendanceRegistered,
+                "خروج شما با موفقیت ثبت شد",
+                BuildData(active, authentication, CheckOutAction, isLate: false, isEarlyDeparture: shiftEvaluation.IsEarlyDeparture, isReplay: false, shiftName: shiftEvaluation.ShiftName));
+        }
+        finally
         {
-            active.DeviceInfo = string.IsNullOrWhiteSpace(active.DeviceInfo)
-                ? request.DeviceInfo
-                : $"{active.DeviceInfo} | Checkout: {request.DeviceInfo}";
+            if (checkoutTransaction != null)
+            {
+                await checkoutTransaction.DisposeAsync();
+            }
         }
-
-        if (!string.IsNullOrWhiteSpace(request.Notes))
-        {
-            active.Notes = string.IsNullOrWhiteSpace(active.Notes)
-                ? request.Notes
-                : $"{active.Notes}\nCheckout Note: {request.Notes}";
-        }
-
-        if (active.Status != "Approved")
-        {
-            active.Status = "Completed";
-        }
-
-        active.UpdatedAtUtc = nowUtc;
-
-        await _repository.UpdateAsync(active, cancellationToken);
-        await _repository.SaveChangesAsync(cancellationToken);
-
-        return AttendanceScanResponse.Ok(
-            AttendanceErrorCodes.AttendanceRegistered,
-            "خروج شما با موفقیت ثبت شد",
-            BuildData(active, authentication, CheckOutAction, isLate: false, isEarlyDeparture: shiftEvaluation.IsEarlyDeparture, isReplay: false, shiftName: shiftEvaluation.ShiftName));
     }
 
     private async Task<ShiftEvaluation> ValidateShiftAsync(

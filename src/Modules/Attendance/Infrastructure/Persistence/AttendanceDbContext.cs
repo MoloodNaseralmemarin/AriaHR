@@ -14,6 +14,15 @@ public sealed class AttendanceDbContext : DbContext
     public DbSet<AttendanceRecord> AttendanceRecords =>
         Set<AttendanceRecord>();
 
+    public DbSet<AttendanceCorrectionRequest> AttendanceCorrectionRequests =>
+        Set<AttendanceCorrectionRequest>();
+
+    public DbSet<AttendanceReminderDelivery> AttendanceReminderDeliveries =>
+        Set<AttendanceReminderDelivery>();
+
+    public DbSet<AttendanceReminderPolicy> AttendanceReminderPolicies =>
+        Set<AttendanceReminderPolicy>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

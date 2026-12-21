@@ -43,4 +43,24 @@ public static class TimezoneHelper
         var utc = referenceUtc ?? DateTime.UtcNow;
         return GetIranLocalComponents(utc).LocalDate;
     }
+
+    public static (DateTime StartUtc, DateTime EndUtc) GetIranLocalDateUtcRange(DateOnly localDate)
+    {
+        var startLocal = localDate.ToDateTime(TimeOnly.MinValue);
+        var endLocal = localDate.AddDays(1).ToDateTime(TimeOnly.MinValue);
+
+        var startUtc = TimeZoneInfo.ConvertTimeToUtc(
+            DateTime.SpecifyKind(startLocal, DateTimeKind.Unspecified), IranTimeZone);
+        var endUtc = TimeZoneInfo.ConvertTimeToUtc(
+            DateTime.SpecifyKind(endLocal, DateTimeKind.Unspecified), IranTimeZone);
+
+        return (startUtc, endUtc);
+    }
+
+    public static (DateTime StartUtc, DateTime EndUtc) GetIranLocalDateRangeUtc(DateOnly startDate, DateOnly endDate)
+    {
+        var (startUtc, _) = GetIranLocalDateUtcRange(startDate);
+        var (_, endUtc) = GetIranLocalDateUtcRange(endDate);
+        return (startUtc, endUtc);
+    }
 }

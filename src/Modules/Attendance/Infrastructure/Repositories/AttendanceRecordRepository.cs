@@ -3,6 +3,7 @@ using AriaHR.Modules.Attendance.Application.Exceptions;
 using AriaHR.Modules.Attendance.Application.Repositories;
 using AriaHR.Modules.Attendance.Domain.Entities;
 using AriaHR.Modules.Attendance.Infrastructure.Persistence;
+using AriaHR.Shared.Utils;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
@@ -100,6 +101,68 @@ public class AttendanceRecordRepository : IAttendanceRecordRepository
         {
             var endUtc = endDate.Value.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
             query = query.Where(r => r.CheckInTime < endUtc);
+        }
+
+        return await query
+            .OrderByDescending(r => r.CheckInTime)
+            .ToListAsync(cancellationToken);
+    }
+
+    public Task<IReadOnlyList<AttendanceRecord>> GetIncompleteByOrganizationIdAsync(
+        Guid organizationId,
+        DateOnly? startDate = null,
+        DateOnly? endDate = null,
+        Guid? employeeId = null,
+        CancellationToken cancellationToken = default)
+    {
+        return GetIncompleteCoreAsync(organizationId, startDate, endDate, employeeId, cancellationToken);
+    }
+
+    public Task<IReadOnlyList<AttendanceRecord>> GetIncompleteByOrganizationAsync(
+        Guid organizationId,
+        DateOnly? startDate = null,
+        DateOnly? endDate = null,
+        Guid? employeeId = null,
+        CancellationToken cancellationToken = default)
+    {
+        return GetIncompleteCoreAsync(organizationId, startDate, endDate, employeeId, cancellationToken);
+    }
+
+    public Task<IReadOnlyList<AttendanceRecord>> GetIncompleteAttendanceByOrganizationIdAsync(
+        Guid organizationId,
+        DateOnly? startDate = null,
+        DateOnly? endDate = null,
+        Guid? employeeId = null,
+        CancellationToken cancellationToken = default)
+    {
+        return GetIncompleteCoreAsync(organizationId, startDate, endDate, employeeId, cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<AttendanceRecord>> GetIncompleteCoreAsync(
+        Guid organizationId,
+        DateOnly? startDate,
+        DateOnly? endDate,
+        Guid? employeeId,
+        CancellationToken cancellationToken)
+    {
+        var query = _dbContext.AttendanceRecords
+            .AsNoTracking()
+            .Where(r => !r.IsDeleted && r.OrganizationId == organizationId && r.CheckOutTime == null);
+
+        if (employeeId.HasValue && employeeId.Value != Guid.Empty)
+        {
+            query = query.Where(r => r.EmployeeId == employeeId.Value);
+        }
+
+        if (startDate.HasValue || endDate.HasValue)
+        {
+            var effectiveStart = startDate ?? endDate!.Value;
+            var effectiveEnd = endDate ?? startDate!.Value;
+
+            var (startUtc, _) = TimezoneHelper.GetIranLocalDateUtcRange(effectiveStart);
+            var (_, endUtc) = TimezoneHelper.GetIranLocalDateUtcRange(effectiveEnd);
+
+            query = query.Where(r => r.CheckInTime >= startUtc && r.CheckInTime < endUtc);
         }
 
         return await query
