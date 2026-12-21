@@ -1,4 +1,5 @@
 using AriaHR.Modules.Attendance.API.Controllers;
+using AriaHR.Modules.Attendance.Application.UseCases;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace AriaHR.Modules.Attendance.API;

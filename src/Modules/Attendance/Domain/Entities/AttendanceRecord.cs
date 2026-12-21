@@ -44,4 +44,21 @@ public class AttendanceRecord : BaseEntity
     /// Indicates whether the device was validated against the employee's active trusted device.
     /// </summary>
     public bool? DeviceValidated { get; set; }
+
+    /// <summary>
+    /// Effective check-in time after an approved manual correction. The original CheckInTime is never changed.
+    /// </summary>
+    public DateTime? EffectiveCheckInTimeUtc { get; set; }
+
+    /// <summary>
+    /// Effective check-out time after an approved manual correction. The original CheckOutTime is never changed.
+    /// </summary>
+    public DateTime? EffectiveCheckOutTimeUtc { get; set; }
+
+    public bool IsIncomplete { get; set; }
+    public string? IncompleteReason { get; set; }
+    public bool ManualCorrectionApplied { get; set; }
+    public Guid? CheckInCorrectionRequestId { get; set; }
+    public Guid? CheckOutCorrectionRequestId { get; set; }
+    public string? RecordSource { get; set; }
 }

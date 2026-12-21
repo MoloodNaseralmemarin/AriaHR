@@ -107,6 +107,43 @@ public class AttendanceRecordRepository : IAttendanceRecordRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<AttendanceRecord>> GetByEmployeeBetweenUtcAsync(
+        Guid employeeId,
+        DateTime startUtc,
+        DateTime endUtc,
+        CancellationToken cancellationToken = default)
+    {
+        return await _dbContext.AttendanceRecords
+            .AsNoTracking()
+            .Where(r => !r.IsDeleted && r.EmployeeId == employeeId &&
+                        (r.EffectiveCheckInTimeUtc ?? r.CheckInTime) >= startUtc &&
+                        (r.EffectiveCheckInTimeUtc ?? r.CheckInTime) < endUtc)
+            .OrderBy(r => r.CheckInTime)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<AttendanceRecord>> GetForDetectionAsync(
+        Guid? organizationId,
+        DateTime startUtc,
+        DateTime endUtc,
+        CancellationToken cancellationToken = default)
+    {
+        var query = _dbContext.AttendanceRecords
+            .AsNoTracking()
+            .Where(r => !r.IsDeleted &&
+                        (r.EffectiveCheckInTimeUtc ?? r.CheckInTime) >= startUtc &&
+                        (r.EffectiveCheckInTimeUtc ?? r.CheckInTime) < endUtc);
+
+        if (organizationId.HasValue && organizationId.Value != Guid.Empty)
+        {
+            query = query.Where(r => r.OrganizationId == organizationId.Value);
+        }
+
+        return await query
+            .OrderBy(r => r.CheckInTime)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task AddAsync(AttendanceRecord record, CancellationToken cancellationToken = default)
     {
         await _dbContext.AttendanceRecords.AddAsync(record, cancellationToken);

@@ -303,7 +303,7 @@ var app = builder.Build();
 
 #region OpenAPi And Scalar Configuration
 var enableApiDocumentation =
-    app.Environment.IsDevelopment()
+    app.Environment.IsProduction()
     || builder.Configuration.GetValue<bool>(
         "ApiDocumentation:Enabled");
 

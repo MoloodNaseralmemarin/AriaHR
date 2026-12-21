@@ -6,6 +6,7 @@ using AriaHR.Modules.Attendance.Infrastructure.Persistence;
 using AriaHR.Modules.Attendance.Infrastructure.Repositories;
 using AriaHR.Modules.Attendance.Infrastructure.Services;
 using AriaHR.Shared.Contracts.Reporting;
+using AriaHR.Shared.Contracts.Sms;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,6 +40,11 @@ public static class DependencyInjection
         services.Configure<AttendancePolicyOptions>(configuration.GetSection(AttendancePolicyOptions.SectionName));
 
         services.AddScoped<IAttendanceRecordRepository, AttendanceRecordRepository>();
+        services.AddSingleton<ISmsNotificationService, NoOpSmsNotificationService>();
+        services.AddScoped<IAttendanceReminderRepository, AttendanceReminderRepository>();
+        services.AddScoped<IAttendanceIncompleteRepository, AttendanceIncompleteRepository>();
+        services.AddScoped<IAttendanceCorrectionRepository, AttendanceCorrectionRepository>();
+        services.AddScoped<ICenterSmsPolicyRepository, CenterSmsPolicyRepository>();
         services.AddScoped<IAttendanceReportingReadService, AttendanceReportingReadService>();
         services.AddScoped<IAttendanceAuthenticationService, AttendanceAuthenticationService>();
         services.AddScoped<ICheckInUseCase, CheckInUseCase>();
@@ -50,6 +56,8 @@ public static class DependencyInjection
         services.AddScoped<IScanAttendanceUseCase, ScanAttendanceUseCase>();
         services.AddScoped<IGetMyAttendanceAuthenticationConfigUseCase, GetMyAttendanceAuthenticationConfigUseCase>();
         services.AddScoped<IGetMyWorkLocationsUseCase, GetMyWorkLocationsUseCase>();
+        services.AddScoped<IGetCenterSmsPolicyUseCase, GetCenterSmsPolicyUseCase>();
+        services.AddScoped<IUpdateCenterSmsPolicyUseCase, UpdateCenterSmsPolicyUseCase>();
 
         return services;
     }
