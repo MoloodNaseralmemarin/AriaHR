@@ -1,12 +1,15 @@
 using AriaHR.Modules.Attendance.Application.Authentication;
+using AriaHR.Modules.Attendance.Application.Services;
 using AriaHR.Modules.Attendance.Application.Options;
 using AriaHR.Modules.Attendance.Application.Repositories;
 using AriaHR.Modules.Attendance.Application.UseCases;
 using AriaHR.Modules.Attendance.Infrastructure.Persistence;
 using AriaHR.Modules.Attendance.Infrastructure.Repositories;
 using AriaHR.Modules.Attendance.Infrastructure.Services;
+using AriaHR.Shared.Contracts.Attendance;
 using AriaHR.Shared.Contracts.Reporting;
 using AriaHR.Shared.Contracts.Sms;
+using Microsoft.Extensions.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -46,6 +49,9 @@ public static class DependencyInjection
         services.AddScoped<IAttendanceCorrectionRepository, AttendanceCorrectionRepository>();
         services.AddScoped<ICenterSmsPolicyRepository, CenterSmsPolicyRepository>();
         services.AddScoped<IAttendanceReportingReadService, AttendanceReportingReadService>();
+        services.AddScoped<AttendanceReminderService>();
+        services.AddScoped<IAttendanceEventNotificationService, AttendanceEventNotificationService>();
+        services.AddHostedService<AttendanceReminderHostedService>();
         services.AddScoped<IAttendanceAuthenticationService, AttendanceAuthenticationService>();
         services.AddScoped<ICheckInUseCase, CheckInUseCase>();
         services.AddScoped<ICheckOutUseCase, CheckOutUseCase>();

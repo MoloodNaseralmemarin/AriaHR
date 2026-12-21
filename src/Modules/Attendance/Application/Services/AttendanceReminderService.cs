@@ -1,6 +1,7 @@
 using AriaHR.Modules.Attendance.Application.Options;
 using AriaHR.Modules.Attendance.Application.Repositories;
 using AriaHR.Modules.Attendance.Domain.Entities;
+using AriaHR.Modules.Attendance.Domain.Entities;
 using AriaHR.Modules.Attendance.Domain.Enums;
 using AriaHR.Shared.Contracts.Attendance;
 using AriaHR.Shared.Utils;
@@ -14,11 +15,12 @@ namespace AriaHR.Modules.Attendance.Application.Services;
 /// </summary>
 public sealed class AttendanceReminderService : IAttendanceReminderCancellationService
 {
-    private readonly IAttendanceScheduleLookupService _scheduleLookup;
+        private readonly IAttendanceScheduleLookupService _scheduleLookup;
     private readonly IAttendanceReminderRepository _reminderRepository;
     private readonly IAttendanceRecordRepository _attendanceRepository;
     private readonly IAttendanceReminderPublisher _publisher;
     private readonly IAttendanceEmployeeDirectory _employeeDirectory;
+    private readonly ICenterSmsPolicyRepository? _centerSmsPolicyRepository;
     private readonly AttendanceReminderOptions _options;
     private readonly ILogger<AttendanceReminderService>? _logger;
 
@@ -29,7 +31,8 @@ public sealed class AttendanceReminderService : IAttendanceReminderCancellationS
         IAttendanceReminderPublisher publisher,
         IAttendanceEmployeeDirectory employeeDirectory,
         AttendanceReminderOptions? options = null,
-        ILogger<AttendanceReminderService>? logger = null)
+        ILogger<AttendanceReminderService>? logger = null,
+        ICenterSmsPolicyRepository? centerSmsPolicyRepository = null)
     {
         _scheduleLookup = scheduleLookup ?? throw new ArgumentNullException(nameof(scheduleLookup));
         _reminderRepository = reminderRepository ?? throw new ArgumentNullException(nameof(reminderRepository));
@@ -38,6 +41,7 @@ public sealed class AttendanceReminderService : IAttendanceReminderCancellationS
         _employeeDirectory = employeeDirectory ?? throw new ArgumentNullException(nameof(employeeDirectory));
         _options = options ?? new AttendanceReminderOptions();
         _logger = logger;
+        _centerSmsPolicyRepository = centerSmsPolicyRepository;
     }
 
     public async Task<int> PlanAsync(DateTime nowUtc, CancellationToken cancellationToken = default)
@@ -172,6 +176,38 @@ public sealed class AttendanceReminderService : IAttendanceReminderCancellationS
 
             var policy = await _reminderRepository.GetPolicyAsync(dispatch.OrganizationId, false, cancellationToken);
             var timeZone = TimezoneHelper.ResolveTimeZone(policy?.TimeZoneId);
+
+            var centerPolicy = _centerSmsPolicyRepository == null
+                ? null
+                : await _centerSmsPolicyRepository.GetByCenterAsync(dispatch.OrganizationId, dispatch.OrganizationId, cancellationToken);
+
+            if (centerPolicy != null && (!centerPolicy.SmsEnabled || !centerPolicy.AttendanceReminderSmsEnabled))
+            {
+                dispatch.Status = ReminderStatus.Cancelled;
+                dispatch.LastError = "Notification event disabled by center policy.";
+                await _reminderRepository.SaveChangesAsync(cancellationToken);
+                continue;
+            }
+
+            if (centerPolicy != null && centerPolicy.NotificationStartHour.HasValue && centerPolicy.NotificationEndHour.HasValue)
+            {
+                var centerTimeZone = TimezoneHelper.ResolveTimeZone(centerPolicy.TimeZoneId);
+                var localNow = TimezoneHelper.ConvertUtcToLocalDateTime(utcNow, centerTimeZone);
+                var localTime = TimeOnly.FromDateTime(localNow);
+                var start = centerPolicy.NotificationStartHour.Value;
+                var end = centerPolicy.NotificationEndHour.Value;
+                var within = start <= end
+                    ? localTime >= start && localTime <= end
+                    : localTime >= start || localTime <= end;
+
+                if (!within)
+                {
+                    dispatch.Status = ReminderStatus.Cancelled;
+                    dispatch.LastError = "Outside configured notification hours.";
+                    await _reminderRepository.SaveChangesAsync(cancellationToken);
+                    continue;
+                }
+            }
 
             var state = await EvaluateAttendanceStateAsync(
                 dispatch.EmployeeId,
