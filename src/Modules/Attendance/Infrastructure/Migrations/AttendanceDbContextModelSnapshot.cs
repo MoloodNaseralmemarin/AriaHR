@@ -22,99 +22,6 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
-            modelBuilder.Entity("AriaHR.Modules.Attendance.Domain.Entities.AttendanceCorrectionAudit", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("Action")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
-
-                    b.Property<Guid>("ActorUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid?>("AttendanceRecordId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid?>("CorrectionRequestId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("CorrelationId")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<Guid?>("CreatedByUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("Decision")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<DateTime?>("DeletedAtUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<Guid?>("DeletedByUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime?>("EffectiveCheckInTimeUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<DateTime?>("EffectiveCheckOutTimeUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<Guid>("EmployeeId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("bit");
-
-                    b.Property<DateTime>("OccurredAtUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<Guid>("OrganizationId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("OriginalAttendanceJson")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<DateTime?>("OriginalCheckInTimeUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<DateTime?>("OriginalCheckOutTimeUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<string>("OriginalDeviceInfo")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("OriginalMethod")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Reason")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<DateTime?>("RequestedCheckInTimeUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<DateTime?>("RequestedCheckOutTimeUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<DateTime?>("UpdatedAtUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<Guid?>("UpdatedByUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("OrganizationId", "EmployeeId");
-
-                    b.ToTable("AttendanceCorrectionAudits");
-                });
-
             modelBuilder.Entity("AriaHR.Modules.Attendance.Domain.Entities.AttendanceCorrectionRequest", b =>
                 {
                     b.Property<Guid>("Id")
@@ -127,11 +34,13 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
                     b.Property<Guid?>("AttendanceRecordId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<int>("CorrectionType")
-                        .HasColumnType("int");
+                    b.Property<Guid>("CenterId")
+                        .HasColumnType("uniqueidentifier");
 
-                    b.Property<string>("CorrelationId")
-                        .HasColumnType("nvarchar(max)");
+                    b.Property<string>("CorrectionType")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
 
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime2");
@@ -148,10 +57,10 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
                     b.Property<Guid>("EmployeeId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<bool>("IsClosedPeriod")
+                    b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
-                    b.Property<bool>("IsDeleted")
+                    b.Property<bool>("IsManualCorrection")
                         .HasColumnType("bit");
 
                     b.Property<Guid>("OrganizationId")
@@ -163,7 +72,8 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
                         .HasColumnType("nvarchar(1000)");
 
                     b.Property<string>("RejectionReason")
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
 
                     b.Property<DateTime?>("RequestedCheckInTimeUtc")
                         .HasColumnType("datetime2");
@@ -171,14 +81,15 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
                     b.Property<DateTime?>("RequestedCheckOutTimeUtc")
                         .HasColumnType("datetime2");
 
-                    b.Property<bool>("RequiresAdditionalReview")
+                    b.Property<bool>("RequiresEscalation")
                         .HasColumnType("bit");
-
-                    b.Property<string>("ReviewNotes")
-                        .HasColumnType("nvarchar(max)");
 
                     b.Property<DateTime?>("ReviewedAtUtc")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("ReviewerNotes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
 
                     b.Property<Guid?>("ReviewerUserId")
                         .HasColumnType("uniqueidentifier");
@@ -186,8 +97,10 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
                     b.Property<Guid?>("ShiftId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<int>("Status")
-                        .HasColumnType("int");
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
 
                     b.Property<DateTime>("SubmittedAtUtc")
                         .HasColumnType("datetime2");
@@ -198,85 +111,13 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
                     b.Property<Guid?>("UpdatedByUserId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<int>("Version")
-                        .HasColumnType("int");
-
                     b.HasKey("Id");
 
-                    b.HasIndex("OrganizationId", "EmployeeId", "AttendanceDate");
+                    b.HasIndex("EmployeeId", "Status");
 
-                    b.ToTable("AttendanceCorrectionRequests");
-                });
+                    b.HasIndex("OrganizationId", "CenterId", "Status");
 
-            modelBuilder.Entity("AriaHR.Modules.Attendance.Domain.Entities.AttendanceIncompleteFlag", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateOnly>("AttendanceDate")
-                        .HasColumnType("date");
-
-                    b.Property<Guid?>("AttendanceRecordId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<Guid?>("CreatedByUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("DedupeKey")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
-                    b.Property<DateTime?>("DeletedAtUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<Guid?>("DeletedByUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime>("DetectedAtUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<Guid>("EmployeeId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<bool>("IsDeleted")
-                        .HasColumnType("bit");
-
-                    b.Property<Guid>("OrganizationId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<int>("Reason")
-                        .HasColumnType("int");
-
-                    b.Property<DateTime?>("ResolvedAtUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<Guid?>("ShiftId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("nvarchar(50)");
-
-                    b.Property<DateTime?>("UpdatedAtUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<Guid?>("UpdatedByUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("DedupeKey")
-                        .IsUnique();
-
-                    b.HasIndex("OrganizationId", "EmployeeId", "AttendanceDate");
-
-                    b.ToTable("AttendanceIncompleteFlags");
+                    b.ToTable("AttendanceCorrectionRequests", (string)null);
                 });
 
             modelBuilder.Entity("AriaHR.Modules.Attendance.Domain.Entities.AttendanceRecord", b =>
@@ -293,9 +134,6 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
 
                     b.Property<double?>("CheckInAccuracy")
                         .HasColumnType("float");
-
-                    b.Property<Guid?>("CheckInCorrectionRequestId")
-                        .HasColumnType("uniqueidentifier");
 
                     b.Property<double?>("CheckInDistanceInMeters")
                         .HasColumnType("float");
@@ -318,9 +156,6 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
 
                     b.Property<double?>("CheckOutAccuracy")
                         .HasColumnType("float");
-
-                    b.Property<Guid?>("CheckOutCorrectionRequestId")
-                        .HasColumnType("uniqueidentifier");
 
                     b.Property<double?>("CheckOutDistanceInMeters")
                         .HasColumnType("float");
@@ -357,15 +192,6 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
-                    b.Property<bool?>("DeviceValidated")
-                        .HasColumnType("bit");
-
-                    b.Property<DateTime?>("EffectiveCheckInTimeUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<DateTime?>("EffectiveCheckOutTimeUtc")
-                        .HasColumnType("datetime2");
-
                     b.Property<Guid>("EmployeeId")
                         .HasColumnType("uniqueidentifier");
 
@@ -373,19 +199,10 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
-                    b.Property<string>("IncompleteReason")
-                        .HasColumnType("nvarchar(max)");
-
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
-                    b.Property<bool>("IsIncomplete")
-                        .HasColumnType("bit");
-
                     b.Property<bool>("IsWithinGeofence")
-                        .HasColumnType("bit");
-
-                    b.Property<bool>("ManualCorrectionApplied")
                         .HasColumnType("bit");
 
                     b.Property<string>("Method")
@@ -402,9 +219,6 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
 
                     b.Property<Guid?>("QRCodeId")
                         .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("RecordSource")
-                        .HasColumnType("nvarchar(max)");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -439,24 +253,25 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
 
                     b.HasIndex("EmployeeId", "CheckOutTime");
 
-                    b.HasIndex("EmployeeId", "TrustedDeviceId");
+                    b.HasIndex("TrustedDeviceId", "CheckInTime")
+                        .HasFilter("[TrustedDeviceId] IS NOT NULL");
 
                     b.HasIndex("OrganizationId", "EmployeeId", "CheckInTime");
 
                     b.ToTable("AttendanceRecords");
                 });
 
-            modelBuilder.Entity("AriaHR.Modules.Attendance.Domain.Entities.AttendanceReminderDispatch", b =>
+            modelBuilder.Entity("AriaHR.Modules.Attendance.Domain.Entities.AttendanceReminderDelivery", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<int>("Attempts")
-                        .HasColumnType("int");
-
                     b.Property<DateOnly>("AttendanceDate")
                         .HasColumnType("date");
+
+                    b.Property<bool>("Cancelled")
+                        .HasColumnType("bit");
 
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("datetime2");
@@ -464,64 +279,36 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
                     b.Property<Guid?>("CreatedByUserId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<string>("DedupeKey")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
                     b.Property<DateTime?>("DeletedAtUtc")
                         .HasColumnType("datetime2");
 
                     b.Property<Guid?>("DeletedByUserId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<string>("DeliveryChannel")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)");
-
-                    b.Property<DateTime>("DueAtUtc")
+                    b.Property<DateTime?>("DeliveredAtUtc")
                         .HasColumnType("datetime2");
 
                     b.Property<Guid>("EmployeeId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<int>("EventType")
-                        .HasColumnType("int");
-
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
-
-                    b.Property<string>("LastError")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<Guid?>("NotificationId")
-                        .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<DateTime?>("SentAtUtc")
+                    b.Property<string>("ReminderKind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTime>("ScheduledAtUtc")
                         .HasColumnType("datetime2");
 
-                    b.Property<Guid>("ShiftAssignmentId")
+                    b.Property<Guid?>("ShiftId")
                         .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid>("ShiftId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("SmsProviderReference")
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
-                    b.Property<string>("SmsStatus")
-                        .HasMaxLength(50)
-                        .HasColumnType("nvarchar(50)");
 
                     b.Property<int>("Stage")
-                        .HasColumnType("int");
-
-                    b.Property<int>("Status")
                         .HasColumnType("int");
 
                     b.Property<DateTime?>("UpdatedAtUtc")
@@ -532,14 +319,10 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("DedupeKey")
+                    b.HasIndex("EmployeeId", "AttendanceDate", "ReminderKind", "Stage")
                         .IsUnique();
 
-                    b.HasIndex("Status", "DueAtUtc");
-
-                    b.HasIndex("OrganizationId", "EmployeeId", "AttendanceDate");
-
-                    b.ToTable("AttendanceReminderDispatches");
+                    b.ToTable("AttendanceReminderDeliveries", (string)null);
                 });
 
             modelBuilder.Entity("AriaHR.Modules.Attendance.Domain.Entities.AttendanceReminderPolicy", b =>
@@ -548,22 +331,25 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<int>("CheckInFirstMinutes")
+                    b.Property<Guid?>("CenterId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("CheckInFirstReminderMinutes")
                         .HasColumnType("int");
 
-                    b.Property<int>("CheckInSecondMinutes")
+                    b.Property<int>("CheckInSecondReminderMinutes")
                         .HasColumnType("int");
 
-                    b.Property<int>("CheckOutFirstMinutes")
+                    b.Property<int>("CheckOutFirstReminderMinutes")
                         .HasColumnType("int");
 
-                    b.Property<int>("CheckOutSecondMinutes")
+                    b.Property<int>("CheckOutSecondReminderMinutes")
                         .HasColumnType("int");
 
-                    b.Property<DateOnly?>("ClosedPeriodCutoffDate")
-                        .HasColumnType("date");
+                    b.Property<int>("CorrectionRequestDeadlineWorkingDays")
+                        .HasColumnType("int");
 
-                    b.Property<int>("CorrectionDeadlineWorkingDays")
+                    b.Property<int>("CorrectionRequestsPerMonthWithoutEscalation")
                         .HasColumnType("int");
 
                     b.Property<DateTime>("CreatedAtUtc")
@@ -578,118 +364,14 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
                     b.Property<Guid?>("DeletedByUserId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<bool>("IsDeleted")
+                    b.Property<bool>("IsActive")
                         .HasColumnType("bit");
-
-                    b.Property<int>("MonthlyCorrectionAllowance")
-                        .HasColumnType("int");
-
-                    b.Property<Guid>("OrganizationId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<bool>("RemindersEnabled")
-                        .HasColumnType("bit");
-
-                    b.Property<string>("TimeZoneId")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
-
-                    b.Property<DateTime?>("UpdatedAtUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<Guid?>("UpdatedByUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("OrganizationId")
-                        .IsUnique();
-
-                    b.ToTable("AttendanceReminderPolicies");
-                });
-
-            modelBuilder.Entity("AriaHR.Modules.Attendance.Domain.Entities.CenterSmsPolicy", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<bool>("AttendanceReminderSmsEnabled")
-                        .HasColumnType("bit");
-
-                    b.Property<Guid>("CenterId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<int>("CheckInFirstMinutes")
-                        .HasColumnType("int");
-
-                    b.Property<int>("CheckInSecondMinutes")
-                        .HasColumnType("int");
-
-                    b.Property<int>("CheckOutFirstMinutes")
-                        .HasColumnType("int");
-
-                    b.Property<int>("CheckOutSecondMinutes")
-                        .HasColumnType("int");
-
-                    b.Property<bool>("CorrectionRequestSmsEnabled")
-                        .HasColumnType("bit");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<Guid?>("CreatedByUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime?>("DeletedAtUtc")
-                        .HasColumnType("datetime2");
-
-                    b.Property<Guid?>("DeletedByUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<int>("GracePeriodMinutes")
-                        .HasColumnType("int");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
-                    b.Property<bool>("LateArrivalSmsEnabled")
-                        .HasColumnType("bit");
-
-                    b.Property<bool>("ManagerNotificationsEnabled")
-                        .HasColumnType("bit");
-
-                    b.Property<int>("MaxReminderAttempts")
-                        .HasColumnType("int");
-
-                    b.Property<bool>("MissingCheckInSmsEnabled")
-                        .HasColumnType("bit");
-
-                    b.Property<bool>("MissingCheckOutSmsEnabled")
-                        .HasColumnType("bit");
-
-                    b.Property<TimeOnly?>("NotificationEndHour")
-                        .HasColumnType("time");
-
-                    b.Property<TimeOnly?>("NotificationStartHour")
-                        .HasColumnType("time");
-
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("RecipientPolicy")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("nvarchar(50)");
-
-                    b.Property<bool>("SmsEnabled")
-                        .HasColumnType("bit");
-
-                    b.Property<string>("TimeZoneId")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
 
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("datetime2");
@@ -700,9 +382,10 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("OrganizationId", "CenterId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("[CenterId] IS NOT NULL");
 
-                    b.ToTable("CenterSmsPolicies");
+                    b.ToTable("AttendanceReminderPolicies", (string)null);
                 });
 #pragma warning restore 612, 618
         }

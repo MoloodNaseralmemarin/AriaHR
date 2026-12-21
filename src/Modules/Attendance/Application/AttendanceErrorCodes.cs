@@ -43,11 +43,18 @@ public static class AttendanceErrorCodes
     public const string InvalidAttendanceAction = "INVALID_ATTENDANCE_ACTION";
     public const string IdempotencyKeyReused = "IDEMPOTENCY_KEY_REUSED";
 
+    public const string DeviceRequired = "DEVICE_REQUIRED";
+    public const string DeviceNotTrusted = "DEVICE_NOT_TRUSTED";
+    public const string DeviceRevoked = "DEVICE_REVOKED";
+    public const string DeviceAlreadyBound = "DEVICE_ALREADY_BOUND";
+    public const string DeviceMismatch = "DEVICE_MISMATCH";
+    public const string ChallengeInvalid = "CHALLENGE_INVALID";
+    public const string SignatureInvalid = "SIGNATURE_INVALID";
+
     /// <summary>The work location has no supported verification mode (<c>GPS_ONLY</c> / <c>QR_CODE_AND_GPS</c>).</summary>
     public const string AttendanceMethodInvalid = "ATTENDANCE_METHOD_INVALID";
 
     public const string DeviceNotRegistered = "DeviceNotRegistered";
-    public const string DeviceMismatch = "DeviceMismatch";
     public const string DeviceReplacementPending = "DeviceReplacementPending";
     public const string DeviceReplacementRequestAlreadyExists = "DeviceReplacementRequestAlreadyExists";
     public const string DeviceReplacementRequestNotFound = "DeviceReplacementRequestNotFound";

@@ -287,20 +287,20 @@ public class CenterSmsAndShiftAttendanceTests
             OrganizationId = Guid.NewGuid(),
             EmployeeId = Guid.NewGuid(),
             AttendanceDate = DateOnly.FromDateTime(DateTime.UtcNow),
-            CorrectionType = CorrectionType.MissingCheckIn,
+            CorrectionType = CorrectionType.MissingCheckIn.ToString(),
             Reason = "forgot",
             SubmittedAtUtc = DateTime.UtcNow,
-            Status = CorrectionRequestStatus.Pending
+            Status = CorrectionRequestStatus.Pending.ToString()
         };
         await repo.AddRequestAsync(req, default);
         await repo.SaveChangesAsync(default);
         var saved = await repo.GetRequestByIdAsync(req.Id, true, default);
         Assert.NotNull(saved);
-        saved!.Status = CorrectionRequestStatus.Approved;
+        saved!.Status = CorrectionRequestStatus.Approved.ToString();
         saved.ReviewedAtUtc = DateTime.UtcNow;
         await repo.SaveChangesAsync(default);
         var updated = await repo.GetRequestByIdAsync(req.Id, false, default);
-        Assert.Equal(CorrectionRequestStatus.Approved, updated!.Status);
+        Assert.Equal(CorrectionRequestStatus.Approved.ToString(), updated!.Status);
     }
 
     [Fact]

@@ -20,29 +20,6 @@ public class ReviewAttendanceCorrectionRequest
     public Guid? OrganizationId { get; set; }
 }
 
-public class AttendanceCorrectionRequestDto
-{
-    public Guid Id { get; set; }
-    public Guid OrganizationId { get; set; }
-    public Guid EmployeeId { get; set; }
-    public string? EmployeeFullName { get; set; }
-    public DateOnly AttendanceDate { get; set; }
-    public Guid? ShiftId { get; set; }
-    public Guid? AttendanceRecordId { get; set; }
-    public string CorrectionType { get; set; } = string.Empty;
-    public DateTime? RequestedCheckInTimeUtc { get; set; }
-    public DateTime? RequestedCheckOutTimeUtc { get; set; }
-    public string Reason { get; set; } = string.Empty;
-    public DateTime SubmittedAtUtc { get; set; }
-    public string Status { get; set; } = string.Empty;
-    public Guid? ReviewerUserId { get; set; }
-    public DateTime? ReviewedAtUtc { get; set; }
-    public string? RejectionReason { get; set; }
-    public string? ReviewNotes { get; set; }
-    public bool RequiresAdditionalReview { get; set; }
-    public bool IsClosedPeriod { get; set; }
-    public string? CorrelationId { get; set; }
-}
 
 public class AttendanceCorrectionDetailDto : AttendanceCorrectionRequestDto
 {

@@ -4,12 +4,13 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace AriaHR.Modules.Attendance.Infrastructure.Configurations;
 
-public sealed class AttendanceReminderPolicyConfiguration : IEntityTypeConfiguration<AttendanceReminderPolicy>
+public class AttendanceReminderPolicyConfiguration : IEntityTypeConfiguration<AttendanceReminderPolicy>
 {
     public void Configure(EntityTypeBuilder<AttendanceReminderPolicy> builder)
     {
+        builder.ToTable("AttendanceReminderPolicies");
         builder.HasKey(x => x.Id);
-        builder.Property(x => x.TimeZoneId).IsRequired().HasMaxLength(100);
-        builder.HasIndex(x => x.OrganizationId).IsUnique();
+        builder.HasIndex(x => new { x.OrganizationId, x.CenterId }).IsUnique();
+        builder.HasQueryFilter(x => !x.IsDeleted);
     }
 }

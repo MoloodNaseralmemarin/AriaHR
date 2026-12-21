@@ -63,6 +63,11 @@ public static class TimezoneHelper
         return ConvertIranLocalDateToUtcStart(iranLocalDate.AddDays(1));
     }
 
+    public static (DateTime StartUtc, DateTime EndUtc) GetIranLocalDateUtcRange(DateOnly iranLocalDate)
+    {
+        return (ConvertIranLocalDateToUtcStart(iranLocalDate), ConvertIranLocalDateToUtcEndExclusive(iranLocalDate));
+    }
+
     public static TimeZoneInfo ResolveTimeZone(string? timeZoneId)
     {
         if (string.IsNullOrWhiteSpace(timeZoneId) ||

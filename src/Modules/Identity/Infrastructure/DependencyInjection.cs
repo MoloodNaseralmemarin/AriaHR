@@ -1,3 +1,4 @@
+using System.Data.Common;
 using AriaHR.Modules.Identity.Application.Options;
 using AriaHR.Modules.Identity.Application.Repositories;
 using AriaHR.Modules.Identity.Application.Services;
@@ -7,10 +8,12 @@ using AriaHR.Modules.Identity.Infrastructure.Authentication;
 using AriaHR.Modules.Identity.Infrastructure.Persistence;
 using AriaHR.Modules.Identity.Infrastructure.Repositories;
 using AriaHR.Modules.Identity.Infrastructure.Services;
-using AriaHR.Shared.Contracts.Reporting;
+using AriaHR.Shared.Services;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace AriaHR.Modules.Identity.Infrastructure;
 
@@ -37,9 +40,13 @@ public static class DependencyInjection
                 "Database connection string 'DefaultConnection' is not configured.");
         }
 
-        services.AddDbContext<IdentityDbContext>(options =>
+        // Shared with AttendanceDbContext so device binding and the first attendance write can run
+        // in a single transaction.
+        services.TryAddScoped<DbConnection>(_ => new SqlConnection(connectionString));
+
+        services.AddDbContext<IdentityDbContext>((serviceProvider, options) =>
         {
-            options.UseSqlServer(connectionString, sqlOptions =>
+            options.UseSqlServer(serviceProvider.GetRequiredService<DbConnection>(), sqlOptions =>
             {
                 sqlOptions.MigrationsHistoryTable("__EFMigrationsHistory_Identity");
             });
@@ -55,11 +62,15 @@ public static class DependencyInjection
         services.AddScoped<IUserRoleRepository, UserRoleRepository>();
         services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
         services.AddScoped<IOtpCodeRepository, OtpCodeRepository>();
+        services.AddScoped<ITrustedDeviceRepository, TrustedDeviceRepository>();
+        services.AddScoped<ITrustedDeviceHistoryRepository, TrustedDeviceHistoryRepository>();
+        services.AddScoped<IDeviceChallengeRepository, DeviceChallengeRepository>();
 
         // Services
         services.AddScoped<ITokenService, JwtTokenService>();
         services.AddScoped<IAuthNotificationService, AuthNotificationService>();
-        services.AddScoped<IIdentityUserReportingReadService, IdentityUserReportingReadService>();
+        services.AddScoped<IDeviceSignatureVerifier, DeviceSignatureVerifier>();
+        services.AddScoped<ITrustedDeviceLookupService, TrustedDeviceLookupService>();
 
         // Use Cases
         services.AddScoped<SendOtpUseCase>();
@@ -68,6 +79,11 @@ public static class DependencyInjection
         services.AddScoped<LogoutUseCase>();
         services.AddScoped<RefreshTokenUseCase>();
         services.AddScoped<IGetCenterManagersUseCase, GetCenterManagersUseCase>();
+        services.AddScoped<RegisterTrustedDeviceUseCase>();
+        services.AddScoped<ActivateTrustedDeviceUseCase>();
+        services.AddScoped<IssueDeviceChallengeUseCase>();
+        services.AddScoped<DeactivateTrustedDeviceUseCase>();
+        services.AddScoped<RevokeTrustedDeviceUseCase>();
 
         return services;
     }

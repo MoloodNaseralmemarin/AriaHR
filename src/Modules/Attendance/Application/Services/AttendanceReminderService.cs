@@ -78,12 +78,12 @@ public sealed class AttendanceReminderService : IAttendanceReminderCancellationS
 
                 var policy = await _reminderRepository.GetPolicyAsync(assignment.OrganizationId, false, cancellationToken);
                 var reminderPolicy = policy ?? new AttendanceReminderPolicy();
-                if (policy != null && !policy.RemindersEnabled)
+                if (policy != null && !policy.IsActive)
                 {
                     continue;
                 }
 
-                var timeZone = TimezoneHelper.ResolveTimeZone(reminderPolicy.TimeZoneId);
+                var timeZone = TimezoneHelper.ResolveTimeZone(TimezoneHelper.IranTimeZoneId);
                 var attendanceState = await EvaluateAttendanceStateAsync(
                     assignment.EmployeeId,
                     assignment.Date,
@@ -102,10 +102,10 @@ public sealed class AttendanceReminderService : IAttendanceReminderCancellationS
 
                 var stages = new List<(ReminderStage Stage, DateOnly Date, TimeOnly Time, bool CheckOut)>
                 {
-                    (ReminderStage.CheckInFirst, shiftStartDate, assignment.StartTime.AddMinutes(reminderPolicy.CheckInFirstMinutes), false),
-                    (ReminderStage.CheckInSecond, shiftStartDate, assignment.StartTime.AddMinutes(reminderPolicy.CheckInSecondMinutes), false),
-                    (ReminderStage.CheckOutFirst, shiftEndDate, assignment.EndTime.AddMinutes(reminderPolicy.CheckOutFirstMinutes), true),
-                    (ReminderStage.CheckOutSecond, shiftEndDate, assignment.EndTime.AddMinutes(reminderPolicy.CheckOutSecondMinutes), true)
+                    (ReminderStage.CheckInFirst, shiftStartDate, assignment.StartTime.AddMinutes(reminderPolicy.CheckInFirstReminderMinutes), false),
+                    (ReminderStage.CheckInSecond, shiftStartDate, assignment.StartTime.AddMinutes(reminderPolicy.CheckInSecondReminderMinutes), false),
+                    (ReminderStage.CheckOutFirst, shiftEndDate, assignment.EndTime.AddMinutes(reminderPolicy.CheckOutFirstReminderMinutes), true),
+                    (ReminderStage.CheckOutSecond, shiftEndDate, assignment.EndTime.AddMinutes(reminderPolicy.CheckOutSecondReminderMinutes), true)
                 };
 
                 foreach (var stage in stages)
@@ -175,7 +175,7 @@ public sealed class AttendanceReminderService : IAttendanceReminderCancellationS
             }
 
             var policy = await _reminderRepository.GetPolicyAsync(dispatch.OrganizationId, false, cancellationToken);
-            var timeZone = TimezoneHelper.ResolveTimeZone(policy?.TimeZoneId);
+            var timeZone = TimezoneHelper.ResolveTimeZone(TimezoneHelper.IranTimeZoneId);
 
             var centerPolicy = _centerSmsPolicyRepository == null
                 ? null
@@ -282,7 +282,7 @@ public sealed class AttendanceReminderService : IAttendanceReminderCancellationS
         }
 
         var policy = await _reminderRepository.GetPolicyAsync(organizationId, false, cancellationToken);
-        var timeZone = TimezoneHelper.ResolveTimeZone(policy?.TimeZoneId);
+        var timeZone = TimezoneHelper.ResolveTimeZone(TimezoneHelper.IranTimeZoneId);
         var localDate = TimezoneHelper.ConvertUtcToLocalDate(NormalizeUtc(eventTimeUtc), timeZone);
 
         var dispatches = await _reminderRepository.GetDispatchesForEmployeeDateAsync(employeeId, localDate, cancellationToken);

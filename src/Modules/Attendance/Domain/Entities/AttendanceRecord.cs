@@ -26,6 +26,7 @@ public class AttendanceRecord : BaseEntity
     public string? CheckOutIdempotencyKey { get; set; }
     public Guid? WorkLocationId { get; set; }
     public Guid? QRCodeId { get; set; }
+    public Guid? TrustedDeviceId { get; set; }
     public string Method { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
     public bool IsWithinGeofence { get; set; }
@@ -34,11 +35,6 @@ public class AttendanceRecord : BaseEntity
     public string? Notes { get; set; }
     public Guid? ApprovedBy { get; set; }
     public DateTime? ApprovedAt { get; set; }
-
-    /// <summary>
-    /// The trusted device that was used for this attendance operation, if any.
-    /// </summary>
-    public Guid? TrustedDeviceId { get; set; }
 
     /// <summary>
     /// Indicates whether the device was validated against the employee's active trusted device.

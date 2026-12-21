@@ -31,5 +31,13 @@ public sealed class RefreshTokenConfiguration : IEntityTypeConfiguration<Refresh
             .WithMany()
             .HasForeignKey(x => x.UserId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasOne(x => x.TrustedDevice)
+            .WithMany()
+            .HasForeignKey(x => x.TrustedDeviceId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(x => x.TrustedDeviceId)
+            .HasFilter("[TrustedDeviceId] IS NOT NULL");
     }
 }

@@ -14,20 +14,23 @@ public sealed class AttendanceDbContext : DbContext
     public DbSet<AttendanceRecord> AttendanceRecords =>
         Set<AttendanceRecord>();
 
+    public DbSet<AttendanceCorrectionRequest> AttendanceCorrectionRequests =>
+        Set<AttendanceCorrectionRequest>();
+
+    public DbSet<AttendanceCorrectionAudit> AttendanceCorrectionAudits =>
+        Set<AttendanceCorrectionAudit>();
+
+    public DbSet<AttendanceIncompleteFlag> AttendanceIncompleteFlags =>
+        Set<AttendanceIncompleteFlag>();
+
     public DbSet<AttendanceReminderPolicy> AttendanceReminderPolicies =>
         Set<AttendanceReminderPolicy>();
 
     public DbSet<AttendanceReminderDispatch> AttendanceReminderDispatches =>
         Set<AttendanceReminderDispatch>();
 
-    public DbSet<AttendanceIncompleteFlag> AttendanceIncompleteFlags =>
-        Set<AttendanceIncompleteFlag>();
-
-    public DbSet<AttendanceCorrectionRequest> AttendanceCorrectionRequests =>
-        Set<AttendanceCorrectionRequest>();
-
-    public DbSet<AttendanceCorrectionAudit> AttendanceCorrectionAudits =>
-        Set<AttendanceCorrectionAudit>();
+    public DbSet<AttendanceReminderDelivery> AttendanceReminderDeliveries =>
+        Set<AttendanceReminderDelivery>();
 
     public DbSet<CenterSmsPolicy> CenterSmsPolicies =>
         Set<CenterSmsPolicy>();
