@@ -62,4 +62,67 @@ public static class TimezoneHelper
     {
         return ConvertIranLocalDateToUtcStart(iranLocalDate.AddDays(1));
     }
+
+    public static (DateTime StartUtc, DateTime EndUtc) GetIranLocalDateUtcRange(DateOnly iranLocalDate)
+    {
+        return (ConvertIranLocalDateToUtcStart(iranLocalDate), ConvertIranLocalDateToUtcEndExclusive(iranLocalDate));
+    }
+
+    public static TimeZoneInfo ResolveTimeZone(string? timeZoneId)
+    {
+        if (string.IsNullOrWhiteSpace(timeZoneId) ||
+            string.Equals(timeZoneId, IranTimeZoneId, StringComparison.OrdinalIgnoreCase))
+        {
+            return IranTimeZone;
+        }
+
+        try
+        {
+            return TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
+        }
+        catch (TimeZoneNotFoundException)
+        {
+            return IranTimeZone;
+        }
+        catch (InvalidTimeZoneException)
+        {
+            return IranTimeZone;
+        }
+    }
+
+    /// <summary>
+    /// Converts a local date and time in the given time zone to UTC.
+    /// Invalid daylight-saving local times are moved forward to a valid time.
+    /// </summary>
+    public static DateTime ConvertLocalToUtc(DateOnly localDate, TimeOnly localTime, TimeZoneInfo timeZone)
+    {
+        var local = localDate.ToDateTime(localTime, DateTimeKind.Unspecified);
+
+        if (timeZone.IsInvalidTime(local))
+        {
+            var adjustment = timeZone.GetAdjustmentRules()
+                .Where(rule => local.Date >= rule.DateStart && local.Date <= rule.DateEnd)
+                .Select(rule => rule.DaylightDelta)
+                .FirstOrDefault();
+            local = local.Add(adjustment == TimeSpan.Zero ? TimeSpan.FromHours(1) : adjustment);
+        }
+
+        return TimeZoneInfo.ConvertTimeToUtc(local, timeZone);
+    }
+
+    public static DateOnly ConvertUtcToLocalDate(DateTime utcDateTime, TimeZoneInfo timeZone)
+    {
+        var utc = utcDateTime.Kind == DateTimeKind.Utc
+            ? utcDateTime
+            : DateTime.SpecifyKind(utcDateTime, DateTimeKind.Utc);
+        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utc, timeZone));
+    }
+
+    public static DateTime ConvertUtcToLocalDateTime(DateTime utcDateTime, TimeZoneInfo timeZone)
+    {
+        var utc = utcDateTime.Kind == DateTimeKind.Utc
+            ? utcDateTime
+            : DateTime.SpecifyKind(utcDateTime, DateTimeKind.Utc);
+        return TimeZoneInfo.ConvertTimeFromUtc(utc, timeZone);
+    }
 }

@@ -26,6 +26,7 @@ public class AttendanceRecord : BaseEntity
     public string? CheckOutIdempotencyKey { get; set; }
     public Guid? WorkLocationId { get; set; }
     public Guid? QRCodeId { get; set; }
+    public Guid? TrustedDeviceId { get; set; }
     public string Method { get; set; } = string.Empty;
     public string Status { get; set; } = string.Empty;
     public bool IsWithinGeofence { get; set; }
@@ -36,12 +37,24 @@ public class AttendanceRecord : BaseEntity
     public DateTime? ApprovedAt { get; set; }
 
     /// <summary>
-    /// The trusted device that was used for this attendance operation, if any.
-    /// </summary>
-    public Guid? TrustedDeviceId { get; set; }
-
-    /// <summary>
     /// Indicates whether the device was validated against the employee's active trusted device.
     /// </summary>
     public bool? DeviceValidated { get; set; }
+
+    /// <summary>
+    /// Effective check-in time after an approved manual correction. The original CheckInTime is never changed.
+    /// </summary>
+    public DateTime? EffectiveCheckInTimeUtc { get; set; }
+
+    /// <summary>
+    /// Effective check-out time after an approved manual correction. The original CheckOutTime is never changed.
+    /// </summary>
+    public DateTime? EffectiveCheckOutTimeUtc { get; set; }
+
+    public bool IsIncomplete { get; set; }
+    public string? IncompleteReason { get; set; }
+    public bool ManualCorrectionApplied { get; set; }
+    public Guid? CheckInCorrectionRequestId { get; set; }
+    public Guid? CheckOutCorrectionRequestId { get; set; }
+    public string? RecordSource { get; set; }
 }

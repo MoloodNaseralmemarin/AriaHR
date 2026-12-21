@@ -11,6 +11,7 @@ using AriaHR.Modules.Scheduling.Application.UseCases.GetShiftCalendar;
 using AriaHR.Modules.Scheduling.Infrastructure.Persistence;
 using AriaHR.Modules.Scheduling.Infrastructure.Repositories;
 using AriaHR.Modules.Scheduling.Infrastructure.Services;
+using AriaHR.Shared.Contracts.Attendance;
 using AriaHR.Shared.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -48,6 +49,7 @@ public static class DependencyInjection
     {
         services.AddScoped<IShiftRepository, ShiftRepository>();
         services.AddScoped<IShiftAssignmentRepository, ShiftAssignmentRepository>();
+        services.AddScoped<IAttendanceScheduleLookupService, AttendanceScheduleLookupService>();
         services.AddScoped<IShiftLookupService, ShiftLookupService>();
 
         services.AddScoped<IDefineShiftUseCase, DefineShiftUseCase>();

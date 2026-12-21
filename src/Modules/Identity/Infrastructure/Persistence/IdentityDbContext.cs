@@ -16,6 +16,9 @@ public sealed class IdentityDbContext : DbContext
     public DbSet<UserRole> UserRoles => Set<UserRole>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<OtpCode> OtpCodes => Set<OtpCode>();
+    public DbSet<TrustedDevice> TrustedDevices => Set<TrustedDevice>();
+    public DbSet<TrustedDeviceHistory> TrustedDeviceHistories => Set<TrustedDeviceHistory>();
+    public DbSet<DeviceChallenge> DeviceChallenges => Set<DeviceChallenge>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

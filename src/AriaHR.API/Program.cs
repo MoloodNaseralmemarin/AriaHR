@@ -29,6 +29,8 @@ using AriaHR.Modules.Reporting.Infrastructure;
 using AriaHR.API.DataRepair;
 using AriaHR.API.Diagnostics;
 using AriaHR.API.Health;
+using AriaHR.API.Infrastructure;
+using AriaHR.Modules.Attendance.Infrastructure.Persistence;
 
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -260,6 +262,8 @@ builder.Services.AddOpenApi(options =>
 #endregion
 
 #region Health Checks
+builder.Services.AddHostedService<AttendanceReminderHostedService>();
+
 builder.Services.AddHealthChecks()
     .AddCheck<DatabaseHealthCheck>(
         "database",
@@ -268,6 +272,8 @@ builder.Services.AddHealthChecks()
 #endregion
 
 #region Module Infrastructure Registeration
+
+builder.Services.AddScoped<IAttendanceTransactionCoordinator, AttendanceTransactionCoordinator>();
 
 builder.Services.AddIdentityModule(
     builder.Configuration,
@@ -303,7 +309,7 @@ var app = builder.Build();
 
 #region OpenAPi And Scalar Configuration
 var enableApiDocumentation =
-    app.Environment.IsDevelopment()
+    app.Environment.IsProduction()
     || builder.Configuration.GetValue<bool>(
         "ApiDocumentation:Enabled");
 

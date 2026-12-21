@@ -1,5 +1,8 @@
 using AriaHR.Modules.Notification.Application;
 using AriaHR.Modules.Notification.Application.Contracts;
+using AriaHR.Modules.Notification.Application.Services;
+using AriaHR.Shared.Contracts.Attendance;
+using AriaHR.Shared.Contracts.Notification;
 using AriaHR.Modules.Notification.Application.Repositories;
 using AriaHR.Modules.Notification.Infrastructure.Persistence;
 using AriaHR.Modules.Notification.Infrastructure.Repositories;
@@ -42,6 +45,8 @@ public static class DependencyInjection
         services.AddScoped<IUserDeviceRepository, UserDeviceRepository>();
         services.AddScoped<ICrossCenterPermissionRepository, CrossCenterPermissionRepository>();
         services.AddScoped<INotificationRecipientDirectory, NotificationRecipientDirectory>();
+        services.AddScoped<IInternalNotificationService, InternalNotificationService>();
+        services.AddScoped<IAttendanceReminderPublisher, AttendanceReminderNotificationPublisher>();
 
         services.AddNotificationApplication();
 

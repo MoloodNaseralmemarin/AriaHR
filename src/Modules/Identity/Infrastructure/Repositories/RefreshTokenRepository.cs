@@ -41,6 +41,26 @@ public class RefreshTokenRepository : IRefreshTokenRepository
         var now = DateTime.UtcNow;
         foreach (var token in activeTokens)
         {
+            token.IsRevoked = true;
+            token.RevokedAtUtc = now;
+        }
+
+        if (activeTokens.Count > 0)
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+    }
+
+    public async Task RevokeAllDeviceTokensAsync(Guid trustedDeviceId, CancellationToken cancellationToken = default)
+    {
+        var activeTokens = await _dbContext.RefreshTokens
+            .Where(rt => rt.TrustedDeviceId == trustedDeviceId && rt.RevokedAtUtc == null && rt.ExpiresAtUtc > DateTime.UtcNow)
+            .ToListAsync(cancellationToken);
+
+        var now = DateTime.UtcNow;
+        foreach (var token in activeTokens)
+        {
+            token.IsRevoked = true;
             token.RevokedAtUtc = now;
         }
 

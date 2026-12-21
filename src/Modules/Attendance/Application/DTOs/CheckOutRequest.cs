@@ -30,12 +30,17 @@ public class CheckOutRequest
     /// </summary>
     public string? QRCodeToken { get; set; }
 
-    /// <summary>
-    /// Device identifier used for trusted-device binding and validation.
-    /// </summary>
-    public string? DeviceId { get; set; }
-
     public string? DeviceInfo { get; set; }
     public string? IPAddress { get; set; }
     public string? Notes { get; set; }
+
+    public Guid? DeviceId { get; set; }
+    public Guid? ChallengeId { get; set; }
+    public string? Signature { get; set; }
+
+    /// <summary>
+    /// Client-generated, securely persisted device identifier. Check-out must come from the device that
+    /// registered the employee's attendance session.
+    /// </summary>
+    public string? DeviceIdentifier { get; set; }
 }
