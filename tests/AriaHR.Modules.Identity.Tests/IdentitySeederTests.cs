@@ -129,6 +129,7 @@ public class IdentitySeederTests
             Assert.True(user.IsActive);
             Assert.Equal("System", user.FirstName);
             Assert.Equal("Administrator", user.LastName);
+            Assert.Null(user.Email);
             Assert.NotEqual(default, user.CreatedAtUtc);
 
             var userRole = await dbContext.UserRoles.FirstOrDefaultAsync(ur => ur.UserId == user.Id && ur.RoleId == adminRole.Id);
@@ -238,10 +239,37 @@ public class IdentitySeederTests
         var user = await dbContext.Users.FirstOrDefaultAsync(u => u.PhoneNumber == "09121111111");
         Assert.NotNull(user);
         Assert.Equal(expectedOrgId, user.OrganizationId);
+        Assert.Null(user.Email);
 
         var centerManagerRole = await dbContext.Roles.FirstAsync(r => r.Name == "CenterManager");
         var userRole = await dbContext.UserRoles.FirstOrDefaultAsync(ur => ur.UserId == user.Id && ur.RoleId == centerManagerRole.Id);
         Assert.NotNull(userRole);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task SeedAsync_WithEmptyOrWhitespaceAdminEmail_StoresNullEmail(string email)
+    {
+        // Arrange
+        using var dbContext = CreateDbContext();
+        var inMemorySettings = new Dictionary<string, string?>
+        {
+            {"Identity:InitialAdmins:0:FirstName", "System"},
+            {"Identity:InitialAdmins:0:LastName", "Administrator"},
+            {"Identity:InitialAdmins:0:PhoneNumber", "09120000009"},
+            {"Identity:InitialAdmins:0:Email", email}
+        };
+        IConfiguration configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(inMemorySettings)
+            .Build();
+
+        // Act
+        await IdentitySeeder.SeedAsync(dbContext, configuration);
+
+        // Assert
+        var user = await dbContext.Users.FirstAsync(u => u.PhoneNumber == "09120000009");
+        Assert.Null(user.Email);
     }
 
     [Fact]

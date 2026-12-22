@@ -16,6 +16,13 @@ public class UpdateEmployeeRequest
     public string? Gender { get; set; }
 
     /// <summary>
+    /// Optional. Omitted (null) leaves the current address unchanged. An empty or
+    /// whitespace value clears the address to null, and a non-empty value must be a
+    /// valid email that no other live user owns.
+    /// </summary>
+    public string? Email { get; set; }
+
+    /// <summary>
     /// Optional: when omitted the employee keeps its current activation state, because a
     /// request that only edits identity data must not silently reactivate a suspended
     /// employee (and their login). Use the activate/deactivate endpoints to change it.

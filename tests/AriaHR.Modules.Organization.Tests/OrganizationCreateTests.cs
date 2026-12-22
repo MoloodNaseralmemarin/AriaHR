@@ -300,8 +300,6 @@ public class OrganizationCreateTests
     [InlineData("Name", "CODE", "", "Ahmadi", "09123456789", "ali@clinic.com", "نام مدیر الزامی است.")]
     [InlineData("Name", "CODE", "Ali", "", "09123456789", "ali@clinic.com", "نام خانوادگی مدیر الزامی است.")]
     [InlineData("Name", "CODE", "Ali", "Ahmadi", "", "ali@clinic.com", "شماره موبایل مدیر الزامی است.")]
-    [InlineData("Name", "CODE", "Ali", "Ahmadi", "09123456789", "", "ایمیل مدیر مرکز الزامی است.")]
-    [InlineData("Name", "CODE", "Ali", "Ahmadi", "09123456789", "   ", "ایمیل مدیر مرکز الزامی است.")]
     [InlineData("Name", "CODE", "Ali", "Ahmadi", "09123456789", "not-an-email", "فرمت ایمیل مدیر مرکز نامعتبر است.")]
     public async Task ExecuteAsync_WithMissingOrInvalidFields_ThrowsArgumentExceptionWithPersianMessage(
         string name, string code, string managerFirstName, string managerLastName, string managerMobile, string managerEmail, string expectedMessage)
@@ -326,6 +324,83 @@ public class OrganizationCreateTests
         var ex = await Assert.ThrowsAnyAsync<ArgumentException>(() => useCase.ExecuteAsync(request, Guid.NewGuid()));
         Assert.Contains(expectedMessage, ex.Message);
         Assert.Empty(orgDb.Organizations);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task ExecuteAsync_WithoutManagerEmail_CreatesOrganizationAndUserWithNullEmail(string? managerEmail)
+    {
+        // Arrange
+        var (orgDb, identityDb) = GetInMemoryDbContexts();
+        var managerIdentityService = new OrganizationManagerIdentityService(orgDb, identityDb);
+        var useCase = new CreateOrganizationUseCase(managerIdentityService);
+
+        var request = new CreateOrganizationRequest
+        {
+            Name = "No Email Center",
+            Code = "NOEMAIL-01",
+            Type = OrganizationType.Clinic,
+            ManagerFirstName = "Ali",
+            ManagerLastName = "Ahmadi",
+            ManagerMobile = "09123456789",
+            ManagerEmail = managerEmail
+        };
+
+        // Act
+        var result = await useCase.ExecuteAsync(request, Guid.NewGuid());
+
+        // Assert
+        Assert.NotNull(result);
+        var dbUser = await identityDb.Users.FirstOrDefaultAsync(u => u.PhoneNumber == "09123456789");
+        Assert.NotNull(dbUser);
+        Assert.Null(dbUser.Email);
+        Assert.Equal(result.Id, dbUser.OrganizationId);
+        var managerRole = await identityDb.Roles.FirstAsync(r => r.Name == "CenterManager");
+        Assert.True(await identityDb.UserRoles.AnyAsync(ur => ur.UserId == dbUser.Id && ur.RoleId == managerRole.Id));
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_ExistingUserWithoutManagerEmail_KeepsExistingEmail()
+    {
+        // Arrange
+        var (orgDb, identityDb) = GetInMemoryDbContexts();
+        var existingUser = new User
+        {
+            Id = Guid.NewGuid(),
+            FirstName = "Ali",
+            LastName = "Ahmadi",
+            PhoneNumber = "09123456789",
+            Email = "kept.email@clinic.com",
+            OrganizationId = null,
+            IsActive = true
+        };
+        identityDb.Users.Add(existingUser);
+        identityDb.SaveChanges();
+
+        var managerIdentityService = new OrganizationManagerIdentityService(orgDb, identityDb);
+        var useCase = new CreateOrganizationUseCase(managerIdentityService);
+
+        var request = new CreateOrganizationRequest
+        {
+            Name = "Keep Email Center",
+            Code = "KEEP-01",
+            Type = OrganizationType.Clinic,
+            ManagerFirstName = "Ali",
+            ManagerLastName = "Ahmadi",
+            ManagerMobile = "09123456789",
+            ManagerEmail = null
+        };
+
+        // Act
+        var result = await useCase.ExecuteAsync(request, Guid.NewGuid());
+
+        // Assert
+        Assert.NotNull(result);
+        var dbUser = await identityDb.Users.FirstAsync(u => u.Id == existingUser.Id);
+        Assert.Equal("kept.email@clinic.com", dbUser.Email);
+        Assert.Equal(result.Id, dbUser.OrganizationId);
     }
 
     [Fact]

@@ -25,8 +25,11 @@ public class CreateOrganizationRequest
     [Required(ErrorMessage = "شماره موبایل مدیر الزامی است.")]
     public string? ManagerMobile { get; set; }
 
-    [Required(ErrorMessage = "ایمیل مدیر مرکز الزامی است.")]
-    [EmailAddress(ErrorMessage = "فرمت ایمیل مدیر مرکز نامعتبر است.")]
+    /// <summary>
+    /// Optional. The manager is identified by mobile number. A provided address must be a
+    /// valid email; null, empty or whitespace is normalized to null so the manager can be
+    /// created without an email.
+    /// </summary>
     public string? ManagerEmail { get; set; }
 
     public bool IsActive { get; set; } = true;
