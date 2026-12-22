@@ -430,7 +430,22 @@ public class EmployeeIdentityService : IEmployeeIdentityService
 
         var employee = await _organizationDbContext.Employees
             .AsNoTracking()
-            .FirstOrDefaultAsync(e => e.Id == employeeId && !e.IsDeleted, cancellationToken);
+            .Where(e => e.Id == employeeId && !e.IsDeleted)
+            .Select(e => new
+            {
+                e.Id,
+                e.UserId,
+                e.OrganizationId,
+                e.PersonnelCode,
+                e.NationalCode,
+                e.BirthDate,
+                e.HireDate,
+                e.IsActive,
+                HasProfileImage = e.ProfileImage != null,
+                e.CreatedAtUtc,
+                e.CreatedByUserId
+            })
+            .FirstOrDefaultAsync(cancellationToken);
 
         if (employee == null)
         {
@@ -443,7 +458,27 @@ public class EmployeeIdentityService : IEmployeeIdentityService
             .AsNoTracking()
             .FirstOrDefaultAsync(u => u.Id == employee.UserId && !u.IsDeleted, cancellationToken);
 
-        return MapEmployee(employee, user);
+        return new EmployeeDto
+        {
+            Id = employee.Id,
+            UserId = employee.UserId,
+            OrganizationId = employee.OrganizationId,
+            FirstName = user?.FirstName ?? string.Empty,
+            LastName = user?.LastName ?? string.Empty,
+            PhoneNumber = user?.PhoneNumber ?? string.Empty,
+            Email = user?.Email,
+            PersonnelCode = employee.PersonnelCode,
+            NationalCode = employee.NationalCode,
+            BirthDate = employee.BirthDate,
+            HireDate = employee.HireDate,
+            Gender = user?.Gender,
+            IsActive = employee.IsActive,
+            ProfileImageUrl = employee.HasProfileImage
+                ? $"/api/organizations/employees/{employee.Id}/profile-image"
+                : null,
+            CreatedAtUtc = employee.CreatedAtUtc,
+            CreatedByUserId = employee.CreatedByUserId
+        };
     }
 
     public async Task<EmployeeDto> UpdateEmployeeAsync(
