@@ -7,4 +7,5 @@ public record CurrentUserResponse(
     string PhoneNumber,
     List<string> Roles,
     Guid? OrganizationId = null,
-    string? OrganizationName = null);
+    string? OrganizationName = null,
+    string? ProfileImageUrl = null);

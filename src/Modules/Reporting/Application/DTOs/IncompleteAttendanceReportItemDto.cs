@@ -13,4 +13,5 @@ public sealed record IncompleteAttendanceReportItemDto(
     DateTime CheckInTime,
     Guid? WorkLocationId,
     string Status,
-    string Method);
+    string Method,
+    string? ProfileImageUrl);

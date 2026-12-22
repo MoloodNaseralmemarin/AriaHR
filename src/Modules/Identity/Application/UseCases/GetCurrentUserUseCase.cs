@@ -9,15 +9,18 @@ public class GetCurrentUserUseCase
     private readonly IUserRepository _userRepository;
     private readonly IUserRoleRepository _userRoleRepository;
     private readonly IOrganizationLookupService? _organizationLookupService;
+    private readonly IEmployeeLookupService? _employeeLookupService;
 
     public GetCurrentUserUseCase(
         IUserRepository userRepository,
         IUserRoleRepository userRoleRepository,
-        IOrganizationLookupService? organizationLookupService = null)
+        IOrganizationLookupService? organizationLookupService = null,
+        IEmployeeLookupService? employeeLookupService = null)
     {
         _userRepository = userRepository;
         _userRoleRepository = userRoleRepository;
         _organizationLookupService = organizationLookupService;
+        _employeeLookupService = employeeLookupService;
     }
 
     public async Task<CurrentUserResponse?> ExecuteAsync(Guid userId, CancellationToken cancellationToken = default)
@@ -37,6 +40,12 @@ public class GetCurrentUserUseCase
             orgName = await _organizationLookupService.GetOrganizationNameByIdAsync(user.OrganizationId.Value, cancellationToken);
         }
 
+        string? profileImageUrl = null;
+        if (_employeeLookupService != null)
+        {
+            profileImageUrl = await _employeeLookupService.GetEmployeeProfileImageUrlByUserIdAsync(user.Id, cancellationToken);
+        }
+
         return new CurrentUserResponse(
             user.Id,
             user.FirstName,
@@ -44,6 +53,7 @@ public class GetCurrentUserUseCase
             user.PhoneNumber,
             roleNames,
             user.OrganizationId,
-            orgName);
+            orgName,
+            profileImageUrl);
     }
 }

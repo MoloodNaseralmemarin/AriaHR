@@ -29,7 +29,9 @@ public class EmployeeLookupService : IEmployeeLookupService
 
         var employee = await _organizationDbContext.Employees
             .AsNoTracking()
-            .FirstOrDefaultAsync(e => e.UserId == userId && !e.IsDeleted && e.IsActive, cancellationToken);
+            .Where(e => e.UserId == userId && !e.IsDeleted && e.IsActive)
+            .Select(e => new { e.Id, e.OrganizationId })
+            .FirstOrDefaultAsync(cancellationToken);
 
         if (employee == null)
         {
@@ -87,5 +89,28 @@ public class EmployeeLookupService : IEmployeeLookupService
         }
 
         return result;
+    }
+
+    public async Task<string?> GetEmployeeProfileImageUrlByUserIdAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        if (userId == Guid.Empty)
+        {
+            return null;
+        }
+
+        var employee = await _organizationDbContext.Employees
+            .AsNoTracking()
+            .Where(e => e.UserId == userId && !e.IsDeleted)
+            .Select(e => new { e.Id, HasProfileImage = e.ProfileImage != null })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (employee == null || !employee.HasProfileImage)
+        {
+            return null;
+        }
+
+        return $"/api/organizations/employees/{employee.Id}/profile-image";
     }
 }

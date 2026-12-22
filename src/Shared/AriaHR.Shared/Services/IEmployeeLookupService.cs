@@ -11,4 +11,12 @@ public interface IEmployeeLookupService
     /// </summary>
     Task<Guid?> GetEmployeeOrganizationAsync(Guid employeeId, CancellationToken cancellationToken = default)
         => Task.FromResult<Guid?>(null);
+
+    /// <summary>
+    /// Returns the relative profile image URL for the employee linked to the given user id,
+    /// or null when no employee or no profile image exists. Default implementation returns null
+    /// so existing implementations keep compiling.
+    /// </summary>
+    Task<string?> GetEmployeeProfileImageUrlByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
+        => Task.FromResult<string?>(null);
 }
