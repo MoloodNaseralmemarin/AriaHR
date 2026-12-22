@@ -595,6 +595,176 @@ public class EmployeeManagementTests
         Assert.True(storedUser.IsActive);
     }
 
+    [Fact]
+    public async Task UpdateEmployee_WithoutEmail_SucceedsAndKeepsEmailNull()
+    {
+        var (orgDb, identityDb) = GetInMemoryDbContexts();
+        await SeedEmployeeRoleAsync(identityDb);
+        var orgId = await SeedOrganizationAsync(orgDb, "EMP-EMAIL-01");
+        var service = new EmployeeIdentityService(orgDb, identityDb);
+
+        var created = await service.CreateEmployeeWithUserAsync(
+            CreateRequest("09121230101", "1234567890", "P-EMAIL-U1"),
+            orgId,
+            Guid.NewGuid());
+        Assert.Null(created.Email);
+
+        var request = CreateUpdateRequest(created);
+        request.Email = null;
+
+        var updated = await service.UpdateEmployeeAsync(created.Id, request, Guid.NewGuid(), true, null);
+
+        Assert.Null(updated.Email);
+        var storedUser = await identityDb.Users.AsNoTracking().FirstAsync(u => u.Id == created.UserId);
+        Assert.Null(storedUser.Email);
+    }
+
+    [Fact]
+    public async Task UpdateEmployee_WithNullEmail_KeepsExistingEmail()
+    {
+        var (orgDb, identityDb) = GetInMemoryDbContexts();
+        await SeedEmployeeRoleAsync(identityDb);
+        var orgId = await SeedOrganizationAsync(orgDb, "EMP-EMAIL-02");
+        var service = new EmployeeIdentityService(orgDb, identityDb);
+
+        var createRequest = CreateRequest("09121230102", "1234567890", "P-EMAIL-U2");
+        createRequest.Email = "existing@example.com";
+        var created = await service.CreateEmployeeWithUserAsync(createRequest, orgId, Guid.NewGuid());
+
+        var request = CreateUpdateRequest(created);
+        request.Email = null;
+
+        var updated = await service.UpdateEmployeeAsync(created.Id, request, Guid.NewGuid(), true, null);
+
+        Assert.Equal("existing@example.com", updated.Email);
+        var storedUser = await identityDb.Users.AsNoTracking().FirstAsync(u => u.Id == created.UserId);
+        Assert.Equal("existing@example.com", storedUser.Email);
+    }
+
+    [Fact]
+    public async Task UpdateEmployee_WithValidEmail_UpdatesEmail()
+    {
+        var (orgDb, identityDb) = GetInMemoryDbContexts();
+        await SeedEmployeeRoleAsync(identityDb);
+        var orgId = await SeedOrganizationAsync(orgDb, "EMP-EMAIL-03");
+        var service = new EmployeeIdentityService(orgDb, identityDb);
+
+        var created = await service.CreateEmployeeWithUserAsync(
+            CreateRequest("09121230103", "1234567890", "P-EMAIL-U3"),
+            orgId,
+            Guid.NewGuid());
+
+        var request = CreateUpdateRequest(created);
+        request.Email = "  New.Email@Example.com  ";
+
+        var updated = await service.UpdateEmployeeAsync(created.Id, request, Guid.NewGuid(), true, null);
+
+        Assert.Equal("New.Email@Example.com", updated.Email);
+        var storedUser = await identityDb.Users.AsNoTracking().FirstAsync(u => u.Id == created.UserId);
+        Assert.Equal("New.Email@Example.com", storedUser.Email);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task UpdateEmployee_WithEmptyOrWhitespaceEmail_ClearsEmailToNull(string? email)
+    {
+        var (orgDb, identityDb) = GetInMemoryDbContexts();
+        await SeedEmployeeRoleAsync(identityDb);
+        var orgId = await SeedOrganizationAsync(orgDb, "EMP-EMAIL-04");
+        var service = new EmployeeIdentityService(orgDb, identityDb);
+
+        var createRequest = CreateRequest("09121230104", "1234567890", "P-EMAIL-U4");
+        createRequest.Email = "old@example.com";
+        var created = await service.CreateEmployeeWithUserAsync(createRequest, orgId, Guid.NewGuid());
+
+        var request = CreateUpdateRequest(created);
+        request.Email = email;
+
+        var updated = await service.UpdateEmployeeAsync(created.Id, request, Guid.NewGuid(), true, null);
+
+        Assert.Null(updated.Email);
+        var storedUser = await identityDb.Users.AsNoTracking().FirstAsync(u => u.Id == created.UserId);
+        Assert.Null(storedUser.Email);
+    }
+
+    [Theory]
+    [InlineData("not-an-email")]
+    [InlineData("missing-at-sign.example.com")]
+    [InlineData("user@")]
+    public async Task UpdateEmployee_WithMalformedEmail_ThrowsArgumentException(string email)
+    {
+        var (orgDb, identityDb) = GetInMemoryDbContexts();
+        await SeedEmployeeRoleAsync(identityDb);
+        var orgId = await SeedOrganizationAsync(orgDb, "EMP-EMAIL-05");
+        var service = new EmployeeIdentityService(orgDb, identityDb);
+
+        var created = await service.CreateEmployeeWithUserAsync(
+            CreateRequest("09121230105", "1234567890", "P-EMAIL-U5"),
+            orgId,
+            Guid.NewGuid());
+
+        var request = CreateUpdateRequest(created);
+        request.Email = email;
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            service.UpdateEmployeeAsync(created.Id, request, Guid.NewGuid(), true, null));
+
+        Assert.Equal("Email", ex.ParamName);
+        var storedUser = await identityDb.Users.AsNoTracking().FirstAsync(u => u.Id == created.UserId);
+        Assert.Null(storedUser.Email);
+    }
+
+    [Fact]
+    public async Task UpdateEmployee_WithDuplicateEmail_ThrowsArgumentException()
+    {
+        var (orgDb, identityDb) = GetInMemoryDbContexts();
+        await SeedEmployeeRoleAsync(identityDb);
+        var orgId = await SeedOrganizationAsync(orgDb, "EMP-EMAIL-06");
+        var service = new EmployeeIdentityService(orgDb, identityDb);
+
+        var firstRequest = CreateRequest("09121230106", "1234567890", "P-EMAIL-U6");
+        firstRequest.Email = "taken@example.com";
+        await service.CreateEmployeeWithUserAsync(firstRequest, orgId, Guid.NewGuid());
+
+        var second = await service.CreateEmployeeWithUserAsync(
+            CreateRequest("09121230107", "1234567891", "P-EMAIL-U7"),
+            orgId,
+            Guid.NewGuid());
+
+        var request = CreateUpdateRequest(second);
+        request.Email = "TAKEN@EXAMPLE.COM";
+
+        var ex = await Assert.ThrowsAsync<ArgumentException>(() =>
+            service.UpdateEmployeeAsync(second.Id, request, Guid.NewGuid(), true, null));
+
+        Assert.Contains("این ایمیل قبلاً ثبت شده است.", ex.Message);
+        Assert.Equal("Email", ex.ParamName);
+        var storedUser = await identityDb.Users.AsNoTracking().FirstAsync(u => u.Id == second.UserId);
+        Assert.Null(storedUser.Email);
+    }
+
+    [Fact]
+    public async Task UpdateEmployee_WithOwnExistingEmail_Succeeds()
+    {
+        var (orgDb, identityDb) = GetInMemoryDbContexts();
+        await SeedEmployeeRoleAsync(identityDb);
+        var orgId = await SeedOrganizationAsync(orgDb, "EMP-EMAIL-07");
+        var service = new EmployeeIdentityService(orgDb, identityDb);
+
+        var createRequest = CreateRequest("09121230108", "1234567890", "P-EMAIL-U8");
+        createRequest.Email = "own@example.com";
+        var created = await service.CreateEmployeeWithUserAsync(createRequest, orgId, Guid.NewGuid());
+
+        var request = CreateUpdateRequest(created);
+        request.Email = "OWN@EXAMPLE.COM";
+
+        var updated = await service.UpdateEmployeeAsync(created.Id, request, Guid.NewGuid(), true, null);
+
+        Assert.NotNull(updated.Email);
+        Assert.Equal("OWN@EXAMPLE.COM", updated.Email);
+    }
+
     private static EmployeesController BuildController(
         EmployeeIdentityService identityService,
         string role,

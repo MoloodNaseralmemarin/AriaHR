@@ -547,6 +547,34 @@ public class EmployeeIdentityService : IEmployeeIdentityService
             throw new InvalidOperationException("حساب کاربری کارمند یافت نشد.");
         }
 
+        // Email is optional. An omitted value (null) keeps the stored address so a partial
+        // update cannot erase it; empty or whitespace clears it to null; a non-empty value
+        // must be valid and unique among live users.
+        bool shouldUpdateEmail = request.Email != null;
+        string? normalizedUpdatedEmail = null;
+        if (shouldUpdateEmail)
+        {
+            normalizedUpdatedEmail = string.IsNullOrWhiteSpace(request.Email) ? null : request.Email.Trim();
+            if (normalizedUpdatedEmail != null)
+            {
+                if (!new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(normalizedUpdatedEmail))
+                {
+                    throw new ArgumentException("فرمت ایمیل نامعتبر است.", nameof(request.Email));
+                }
+
+                string lowerEmail = normalizedUpdatedEmail.ToLower();
+                var duplicateEmail = await _identityDbContext.Users
+                    .AnyAsync(u => !u.IsDeleted &&
+                                   u.Id != user.Id &&
+                                   u.Email != null &&
+                                   u.Email.ToLower() == lowerEmail, cancellationToken);
+                if (duplicateEmail)
+                {
+                    throw new ArgumentException("این ایمیل قبلاً ثبت شده است.", nameof(request.Email));
+                }
+            }
+        }
+
         var now = DateTime.UtcNow;
 
         employee.PersonnelCode = trimmedPersonnelCode;
@@ -578,6 +606,11 @@ public class EmployeeIdentityService : IEmployeeIdentityService
         }
 
         user.Gender = string.IsNullOrWhiteSpace(request.Gender) ? null : request.Gender.Trim();
+        if (shouldUpdateEmail)
+        {
+            user.Email = normalizedUpdatedEmail;
+        }
+
         if (request.IsActive.HasValue)
         {
             user.IsActive = request.IsActive.Value;

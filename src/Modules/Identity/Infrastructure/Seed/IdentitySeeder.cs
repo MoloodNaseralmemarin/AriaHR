@@ -99,7 +99,7 @@ public static class IdentitySeeder
                     FirstName = adminConfig.FirstName,
                     LastName = adminConfig.LastName,
                     PhoneNumber = normalizedMobile,
-                    Email = adminConfig.Email,
+                    Email = EmailNormalizer.Normalize(adminConfig.Email),
                     IsActive = true,
                     CreatedAtUtc = now
                 };
@@ -163,7 +163,9 @@ public static class IdentitySeeder
                     FirstName = userConfig.FirstName,
                     LastName = userConfig.LastName,
                     PhoneNumber = normalizedMobile,
-                    Email = string.Empty,
+                    // No email is configured for seed users: store null, not an empty string,
+                    // so the optional email column and its unique index stay valid.
+                    Email = null,
                     OrganizationId = userConfig.OrganizationId,
                     IsActive = true,
                     CreatedAtUtc = now

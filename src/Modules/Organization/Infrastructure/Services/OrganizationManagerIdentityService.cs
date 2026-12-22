@@ -114,13 +114,10 @@ public class OrganizationManagerIdentityService : IOrganizationManagerIdentitySe
             throw new ArgumentException("شماره موبایل مدیر باید ۱۱ رقم و با ۰۹ شروع شود.", nameof(request.ManagerMobile));
         }
 
-        if (string.IsNullOrWhiteSpace(request.ManagerEmail))
-        {
-            throw new ArgumentException("ایمیل مدیر مرکز الزامی است.", nameof(request.ManagerEmail));
-        }
-
+        // Email is optional: the mobile number is the primary identifier. Null, empty and
+        // whitespace become null; a provided address must still have a valid format.
         string? normalizedEmail = EmailNormalizer.Normalize(request.ManagerEmail);
-        if (normalizedEmail == null || !new EmailAddressAttribute().IsValid(normalizedEmail))
+        if (normalizedEmail != null && !new EmailAddressAttribute().IsValid(normalizedEmail))
         {
             throw new ArgumentException("فرمت ایمیل مدیر مرکز نامعتبر است.", nameof(request.ManagerEmail));
         }
@@ -145,17 +142,21 @@ public class OrganizationManagerIdentityService : IOrganizationManagerIdentitySe
             throw new DuplicateCenterException("کاربری با این شماره موبایل قبلاً به سازمان دیگری اختصاص یافته است.", nameof(request.ManagerMobile));
         }
 
-        // 3. Duplicate email check across non-deleted users, excluding matched existing user
-        string lowerEmail = normalizedEmail.ToLowerInvariant();
-        var isDuplicateEmail = await _identityDbContext.Users
-            .AnyAsync(u => !u.IsDeleted &&
-                           u.Email != null &&
-                           u.Email.ToLower() == lowerEmail &&
-                           (existingUser == null || u.Id != existingUser.Id), cancellationToken);
-
-        if (isDuplicateEmail)
+        // 3. Duplicate email check across non-deleted users, excluding matched existing user.
+        // It only runs when an address was supplied, so managers without an email stay valid.
+        if (normalizedEmail != null)
         {
-            throw new DuplicateCenterException("این ایمیل قبلاً برای کاربر دیگری ثبت شده است.", nameof(request.ManagerEmail));
+            string lowerEmail = normalizedEmail.ToLowerInvariant();
+            var isDuplicateEmail = await _identityDbContext.Users
+                .AnyAsync(u => !u.IsDeleted &&
+                               u.Email != null &&
+                               u.Email.ToLower() == lowerEmail &&
+                               (existingUser == null || u.Id != existingUser.Id), cancellationToken);
+
+            if (isDuplicateEmail)
+            {
+                throw new DuplicateCenterException("این ایمیل قبلاً برای کاربر دیگری ثبت شده است.", nameof(request.ManagerEmail));
+            }
         }
 
         bool isRelational = _organizationDbContext.Database.IsRelational() && _identityDbContext.Database.IsRelational();
@@ -214,7 +215,12 @@ public class OrganizationManagerIdentityService : IOrganizationManagerIdentitySe
                     existingUser.LastName = request.ManagerLastName.Trim();
                 }
 
-                existingUser.Email = normalizedEmail;
+                // An omitted email must not erase the address already stored on the user.
+                if (normalizedEmail != null)
+                {
+                    existingUser.Email = normalizedEmail;
+                }
+
                 existingUser.IsActive = true;
 
                 // Ensure CenterManager role is assigned

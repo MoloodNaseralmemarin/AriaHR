@@ -611,6 +611,55 @@ public class IdentityAuthenticationTests
     }
 
     [Fact]
+    public async Task SendOtp_ThenVerifyOtp_UserWithoutEmail_Succeeds_AndJwtOmitsEmailClaim()
+    {
+        // Arrange
+        using var dbContext = CreateDbContext();
+        var userRepo = new UserRepository(dbContext);
+        var otpRepo = new OtpCodeRepository(dbContext);
+        var userRoleRepo = new UserRoleRepository(dbContext);
+        var tokenService = new JwtTokenService(_jwtOptions);
+        var notificationService = new AuthNotificationService(NullLogger<AuthNotificationService>.Instance);
+
+        var testUser = new User
+        {
+            Id = Guid.NewGuid(),
+            FirstName = "NoEmail",
+            LastName = "User",
+            PhoneNumber = "09128889900",
+            Email = null,
+            IsActive = true,
+            CreatedAtUtc = DateTime.UtcNow
+        };
+        var role = new Role { Id = Guid.NewGuid(), Name = "Employee", Description = "Employee" };
+        var userRole = new UserRole { UserId = testUser.Id, RoleId = role.Id };
+
+        await dbContext.Users.AddAsync(testUser);
+        await dbContext.Roles.AddAsync(role);
+        await dbContext.UserRoles.AddAsync(userRole);
+        await dbContext.SaveChangesAsync();
+
+        var sendOtpUseCase = new SendOtpUseCase(userRepo, otpRepo, notificationService, tokenService, _otpOptions);
+        var verifyOtpUseCase = new VerifyOtpUseCase(userRepo, otpRepo, userRoleRepo, tokenService, _otpOptions);
+
+        // Act
+        var sendResult = await sendOtpUseCase.ExecuteAsync(new SendOtpRequest("09128889900"));
+        Assert.True(sendResult.Success);
+        Assert.NotNull(sendResult.OtpCode);
+
+        var verifyResult = await verifyOtpUseCase.ExecuteAsync(new VerifyOtpRequest("09128889900", sendResult.OtpCode));
+
+        // Assert
+        Assert.True(verifyResult.Success);
+        Assert.NotNull(verifyResult.Response);
+        Assert.Equal("09128889900", verifyResult.Response.User.PhoneNumber);
+        Assert.Contains("Employee", verifyResult.Response.User.Roles);
+
+        var jwtToken = new JwtSecurityTokenHandler().ReadJwtToken(verifyResult.Response.AccessToken);
+        Assert.DoesNotContain(jwtToken.Claims, c => c.Type == ClaimTypes.Email);
+    }
+
+    [Fact]
     public async Task LogoutUseCase_RevokesAllActiveTokensForUser()
     {
         // Arrange
