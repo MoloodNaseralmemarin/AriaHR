@@ -11,4 +11,23 @@ public interface IAttendanceReminderCancellationService
         Guid employeeId,
         DateTime eventTimeUtc,
         CancellationToken cancellationToken = default);
+
+    Task CancelPendingAsync(
+        Guid organizationId,
+        Guid employeeId,
+        DateTime eventTimeUtc,
+        string reminderKind,
+        CancellationToken cancellationToken = default);
+
+    Task CancelPendingCheckInRemindersAsync(
+        Guid organizationId,
+        Guid employeeId,
+        DateTime eventTimeUtc,
+        CancellationToken cancellationToken = default);
+
+    Task CancelPendingCheckOutRemindersAsync(
+        Guid organizationId,
+        Guid employeeId,
+        DateTime eventTimeUtc,
+        CancellationToken cancellationToken = default);
 }

@@ -6,61 +6,11 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
 {
     /// <inheritdoc />
-    public partial class AddCenterSmsPolicyAndReminderExtensions : Migration
+    public partial class init_Attendance : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<Guid>(
-                name: "CheckInCorrectionRequestId",
-                table: "AttendanceRecords",
-                type: "uniqueidentifier",
-                nullable: true);
-
-            migrationBuilder.AddColumn<Guid>(
-                name: "CheckOutCorrectionRequestId",
-                table: "AttendanceRecords",
-                type: "uniqueidentifier",
-                nullable: true);
-
-            migrationBuilder.AddColumn<DateTime>(
-                name: "EffectiveCheckInTimeUtc",
-                table: "AttendanceRecords",
-                type: "datetime2",
-                nullable: true);
-
-            migrationBuilder.AddColumn<DateTime>(
-                name: "EffectiveCheckOutTimeUtc",
-                table: "AttendanceRecords",
-                type: "datetime2",
-                nullable: true);
-
-            migrationBuilder.AddColumn<string>(
-                name: "IncompleteReason",
-                table: "AttendanceRecords",
-                type: "nvarchar(max)",
-                nullable: true);
-
-            migrationBuilder.AddColumn<bool>(
-                name: "IsIncomplete",
-                table: "AttendanceRecords",
-                type: "bit",
-                nullable: false,
-                defaultValue: false);
-
-            migrationBuilder.AddColumn<bool>(
-                name: "ManualCorrectionApplied",
-                table: "AttendanceRecords",
-                type: "bit",
-                nullable: false,
-                defaultValue: false);
-
-            migrationBuilder.AddColumn<string>(
-                name: "RecordSource",
-                table: "AttendanceRecords",
-                type: "nvarchar(max)",
-                nullable: true);
-
             migrationBuilder.CreateTable(
                 name: "AttendanceCorrectionAudits",
                 columns: table => new
@@ -104,24 +54,23 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
                 {
                     Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     OrganizationId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    CenterId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     EmployeeId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    AttendanceRecordId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
                     AttendanceDate = table.Column<DateOnly>(type: "date", nullable: false),
                     ShiftId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
-                    AttendanceRecordId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
-                    CorrectionType = table.Column<int>(type: "int", nullable: false),
+                    CorrectionType = table.Column<string>(type: "nvarchar(64)", maxLength: 64, nullable: false),
                     RequestedCheckInTimeUtc = table.Column<DateTime>(type: "datetime2", nullable: true),
                     RequestedCheckOutTimeUtc = table.Column<DateTime>(type: "datetime2", nullable: true),
                     Reason = table.Column<string>(type: "nvarchar(1000)", maxLength: 1000, nullable: false),
                     SubmittedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: false),
-                    Status = table.Column<int>(type: "int", nullable: false),
+                    Status = table.Column<string>(type: "nvarchar(32)", maxLength: 32, nullable: false),
                     ReviewerUserId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
                     ReviewedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: true),
-                    RejectionReason = table.Column<string>(type: "nvarchar(max)", nullable: true),
-                    ReviewNotes = table.Column<string>(type: "nvarchar(max)", nullable: true),
-                    RequiresAdditionalReview = table.Column<bool>(type: "bit", nullable: false),
-                    IsClosedPeriod = table.Column<bool>(type: "bit", nullable: false),
-                    CorrelationId = table.Column<string>(type: "nvarchar(max)", nullable: true),
-                    Version = table.Column<int>(type: "int", nullable: false),
+                    RejectionReason = table.Column<string>(type: "nvarchar(1000)", maxLength: 1000, nullable: true),
+                    ReviewerNotes = table.Column<string>(type: "nvarchar(1000)", maxLength: 1000, nullable: true),
+                    RequiresEscalation = table.Column<bool>(type: "bit", nullable: false),
+                    IsManualCorrection = table.Column<bool>(type: "bit", nullable: false),
                     CreatedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: false),
                     CreatedByUserId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
                     UpdatedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: true),
@@ -161,6 +110,87 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_AttendanceIncompleteFlags", x => x.Id);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "AttendanceRecords",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    OrganizationId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    EmployeeId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    CheckInTime = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    CheckOutTime = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    CheckInLatitude = table.Column<double>(type: "float", nullable: true),
+                    CheckInLongitude = table.Column<double>(type: "float", nullable: true),
+                    CheckOutLatitude = table.Column<double>(type: "float", nullable: true),
+                    CheckOutLongitude = table.Column<double>(type: "float", nullable: true),
+                    CheckInAccuracy = table.Column<double>(type: "float", nullable: true),
+                    CheckOutAccuracy = table.Column<double>(type: "float", nullable: true),
+                    CheckInDistanceInMeters = table.Column<double>(type: "float", nullable: true),
+                    CheckOutDistanceInMeters = table.Column<double>(type: "float", nullable: true),
+                    CheckInLocationTimestampUtc = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    CheckOutLocationTimestampUtc = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    CheckInIdempotencyKey = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true),
+                    CheckOutIdempotencyKey = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true),
+                    WorkLocationId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    QRCodeId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    TrustedDeviceId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    Method = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false),
+                    Status = table.Column<string>(type: "nvarchar(50)", maxLength: 50, nullable: false),
+                    IsWithinGeofence = table.Column<bool>(type: "bit", nullable: false),
+                    DeviceInfo = table.Column<string>(type: "nvarchar(500)", maxLength: 500, nullable: true),
+                    IPAddress = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: true),
+                    Notes = table.Column<string>(type: "nvarchar(1000)", maxLength: 1000, nullable: true),
+                    ApprovedBy = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    ApprovedAt = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    DeviceValidated = table.Column<bool>(type: "bit", nullable: true),
+                    EffectiveCheckInTimeUtc = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    EffectiveCheckOutTimeUtc = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    IsIncomplete = table.Column<bool>(type: "bit", nullable: false),
+                    IncompleteReason = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    ManualCorrectionApplied = table.Column<bool>(type: "bit", nullable: false),
+                    CheckInCorrectionRequestId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    CheckOutCorrectionRequestId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    RecordSource = table.Column<string>(type: "nvarchar(max)", nullable: true),
+                    CreatedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    CreatedByUserId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    UpdatedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    UpdatedByUserId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                    DeletedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    DeletedByUserId = table.Column<Guid>(type: "uniqueidentifier", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_AttendanceRecords", x => x.Id);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "AttendanceReminderDeliveries",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    OrganizationId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    EmployeeId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    ShiftId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    AttendanceDate = table.Column<DateOnly>(type: "date", nullable: false),
+                    ReminderKind = table.Column<string>(type: "nvarchar(32)", maxLength: 32, nullable: false),
+                    Stage = table.Column<int>(type: "int", nullable: false),
+                    ScheduledAtUtc = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    DeliveredAtUtc = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    Cancelled = table.Column<bool>(type: "bit", nullable: false),
+                    CreatedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: false),
+                    CreatedByUserId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    UpdatedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    UpdatedByUserId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    IsDeleted = table.Column<bool>(type: "bit", nullable: false),
+                    DeletedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: true),
+                    DeletedByUserId = table.Column<Guid>(type: "uniqueidentifier", nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_AttendanceReminderDeliveries", x => x.Id);
                 });
 
             migrationBuilder.CreateTable(
@@ -204,15 +234,15 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
                 {
                     Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     OrganizationId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    RemindersEnabled = table.Column<bool>(type: "bit", nullable: false),
-                    CheckInFirstMinutes = table.Column<int>(type: "int", nullable: false),
-                    CheckInSecondMinutes = table.Column<int>(type: "int", nullable: false),
-                    CheckOutFirstMinutes = table.Column<int>(type: "int", nullable: false),
-                    CheckOutSecondMinutes = table.Column<int>(type: "int", nullable: false),
-                    CorrectionDeadlineWorkingDays = table.Column<int>(type: "int", nullable: false),
-                    MonthlyCorrectionAllowance = table.Column<int>(type: "int", nullable: false),
-                    TimeZoneId = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
-                    ClosedPeriodCutoffDate = table.Column<DateOnly>(type: "date", nullable: true),
+                    CenterId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
+                    CheckInFirstReminderMinutes = table.Column<int>(type: "int", nullable: false),
+                    CheckInSecondReminderMinutes = table.Column<int>(type: "int", nullable: false),
+                    CheckOutFirstReminderMinutes = table.Column<int>(type: "int", nullable: false),
+                    CheckOutSecondReminderMinutes = table.Column<int>(type: "int", nullable: false),
+                    CorrectionRequestDeadlineWorkingDays = table.Column<int>(type: "int", nullable: false),
+                    CorrectionRequestsPerMonthWithoutEscalation = table.Column<int>(type: "int", nullable: false),
+                    IsActive = table.Column<bool>(type: "bit", nullable: false),
+                    TimeZoneId = table.Column<string>(type: "nvarchar(max)", nullable: false),
                     CreatedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: false),
                     CreatedByUserId = table.Column<Guid>(type: "uniqueidentifier", nullable: true),
                     UpdatedAtUtc = table.Column<DateTime>(type: "datetime2", nullable: true),
@@ -269,9 +299,14 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
                 columns: new[] { "OrganizationId", "EmployeeId" });
 
             migrationBuilder.CreateIndex(
-                name: "IX_AttendanceCorrectionRequests_OrganizationId_EmployeeId_AttendanceDate",
+                name: "IX_AttendanceCorrectionRequests_EmployeeId_Status",
                 table: "AttendanceCorrectionRequests",
-                columns: new[] { "OrganizationId", "EmployeeId", "AttendanceDate" });
+                columns: new[] { "EmployeeId", "Status" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_AttendanceCorrectionRequests_OrganizationId_CenterId_Status",
+                table: "AttendanceCorrectionRequests",
+                columns: new[] { "OrganizationId", "CenterId", "Status" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_AttendanceIncompleteFlags_DedupeKey",
@@ -283,6 +318,49 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
                 name: "IX_AttendanceIncompleteFlags_OrganizationId_EmployeeId_AttendanceDate",
                 table: "AttendanceIncompleteFlags",
                 columns: new[] { "OrganizationId", "EmployeeId", "AttendanceDate" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_AttendanceRecords_EmployeeId",
+                table: "AttendanceRecords",
+                column: "EmployeeId",
+                unique: true,
+                filter: "[CheckOutTime] IS NULL AND [IsDeleted] = 0");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_AttendanceRecords_EmployeeId_CheckInIdempotencyKey",
+                table: "AttendanceRecords",
+                columns: new[] { "EmployeeId", "CheckInIdempotencyKey" },
+                unique: true,
+                filter: "[CheckInIdempotencyKey] IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_AttendanceRecords_EmployeeId_CheckOutIdempotencyKey",
+                table: "AttendanceRecords",
+                columns: new[] { "EmployeeId", "CheckOutIdempotencyKey" },
+                unique: true,
+                filter: "[CheckOutIdempotencyKey] IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_AttendanceRecords_EmployeeId_CheckOutTime",
+                table: "AttendanceRecords",
+                columns: new[] { "EmployeeId", "CheckOutTime" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_AttendanceRecords_OrganizationId_EmployeeId_CheckInTime",
+                table: "AttendanceRecords",
+                columns: new[] { "OrganizationId", "EmployeeId", "CheckInTime" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_AttendanceRecords_TrustedDeviceId_CheckInTime",
+                table: "AttendanceRecords",
+                columns: new[] { "TrustedDeviceId", "CheckInTime" },
+                filter: "[TrustedDeviceId] IS NOT NULL");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_AttendanceReminderDeliveries_EmployeeId_AttendanceDate_ReminderKind_Stage",
+                table: "AttendanceReminderDeliveries",
+                columns: new[] { "EmployeeId", "AttendanceDate", "ReminderKind", "Stage" },
+                unique: true);
 
             migrationBuilder.CreateIndex(
                 name: "IX_AttendanceReminderDispatches_DedupeKey",
@@ -301,10 +379,11 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
                 columns: new[] { "Status", "DueAtUtc" });
 
             migrationBuilder.CreateIndex(
-                name: "IX_AttendanceReminderPolicies_OrganizationId",
+                name: "IX_AttendanceReminderPolicies_OrganizationId_CenterId",
                 table: "AttendanceReminderPolicies",
-                column: "OrganizationId",
-                unique: true);
+                columns: new[] { "OrganizationId", "CenterId" },
+                unique: true,
+                filter: "[CenterId] IS NOT NULL");
 
             migrationBuilder.CreateIndex(
                 name: "IX_CenterSmsPolicies_OrganizationId_CenterId",
@@ -326,6 +405,12 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
                 name: "AttendanceIncompleteFlags");
 
             migrationBuilder.DropTable(
+                name: "AttendanceRecords");
+
+            migrationBuilder.DropTable(
+                name: "AttendanceReminderDeliveries");
+
+            migrationBuilder.DropTable(
                 name: "AttendanceReminderDispatches");
 
             migrationBuilder.DropTable(
@@ -333,38 +418,6 @@ namespace AriaHR.Modules.Attendance.Infrastructure.Migrations
 
             migrationBuilder.DropTable(
                 name: "CenterSmsPolicies");
-
-            migrationBuilder.DropColumn(
-                name: "CheckInCorrectionRequestId",
-                table: "AttendanceRecords");
-
-            migrationBuilder.DropColumn(
-                name: "CheckOutCorrectionRequestId",
-                table: "AttendanceRecords");
-
-            migrationBuilder.DropColumn(
-                name: "EffectiveCheckInTimeUtc",
-                table: "AttendanceRecords");
-
-            migrationBuilder.DropColumn(
-                name: "EffectiveCheckOutTimeUtc",
-                table: "AttendanceRecords");
-
-            migrationBuilder.DropColumn(
-                name: "IncompleteReason",
-                table: "AttendanceRecords");
-
-            migrationBuilder.DropColumn(
-                name: "IsIncomplete",
-                table: "AttendanceRecords");
-
-            migrationBuilder.DropColumn(
-                name: "ManualCorrectionApplied",
-                table: "AttendanceRecords");
-
-            migrationBuilder.DropColumn(
-                name: "RecordSource",
-                table: "AttendanceRecords");
         }
     }
 }

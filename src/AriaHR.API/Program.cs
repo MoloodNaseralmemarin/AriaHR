@@ -299,8 +299,6 @@ builder.Services.AddOpenApi(options =>
 // 9. HEALTH CHECKS
 // =====================================================
 
-builder.Services.AddHostedService<
-    AttendanceReminderHostedService>();
 
 builder.Services
     .AddHealthChecks()

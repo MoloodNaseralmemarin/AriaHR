@@ -49,7 +49,10 @@ public static class DependencyInjection
     {
         services.AddScoped<IShiftRepository, ShiftRepository>();
         services.AddScoped<IShiftAssignmentRepository, ShiftAssignmentRepository>();
-        services.AddScoped<IAttendanceScheduleLookupService, AttendanceScheduleLookupService>();
+        services.AddScoped<IAttendanceScheduleLookupService>(sp =>
+            new AttendanceScheduleLookupService(
+                sp.GetRequiredService<IShiftAssignmentRepository>(),
+                sp.GetRequiredService<SchedulingDbContext>()));
         services.AddScoped<IShiftLookupService, ShiftLookupService>();
 
         services.AddScoped<IDefineShiftUseCase, DefineShiftUseCase>();

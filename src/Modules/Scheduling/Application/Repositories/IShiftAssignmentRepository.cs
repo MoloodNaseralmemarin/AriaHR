@@ -16,6 +16,11 @@ public interface IShiftAssignmentRepository
         DateOnly startDate,
         DateOnly endDate,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<ShiftAssignment>> GetAllCalendarAssignmentsAsync(
+        DateOnly startDate,
+        DateOnly endDate,
+        CancellationToken cancellationToken = default);
     Task<bool> HasAssignmentOnDateAsync(
         Guid employeeId,
         DateOnly date,

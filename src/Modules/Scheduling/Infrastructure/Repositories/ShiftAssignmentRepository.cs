@@ -58,6 +58,20 @@ public class ShiftAssignmentRepository : IShiftAssignmentRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<ShiftAssignment>> GetAllCalendarAssignmentsAsync(
+        DateOnly startDate,
+        DateOnly endDate,
+        CancellationToken cancellationToken = default)
+    {
+        return await _dbContext.ShiftAssignments
+            .AsNoTracking()
+            .Include(sa => sa.Shift)
+            .Where(sa => sa.Date >= startDate &&
+                        sa.Date <= endDate &&
+                        !sa.IsDeleted)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<bool> HasAssignmentOnDateAsync(
         Guid employeeId,
         DateOnly date,
