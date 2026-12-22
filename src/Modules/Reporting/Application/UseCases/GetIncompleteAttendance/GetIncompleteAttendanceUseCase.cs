@@ -114,7 +114,10 @@ public sealed class GetIncompleteAttendanceUseCase : IGetIncompleteAttendanceUse
                     item.CheckInTime,
                     item.WorkLocationId,
                     item.Status,
-                    item.Method);
+                    item.Method,
+                    employee?.HasProfileImage == true
+                        ? $"/api/organizations/employees/{item.EmployeeId}/profile-image"
+                        : null);
             })
             .ToList();
 
