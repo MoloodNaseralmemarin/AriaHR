@@ -1,3 +1,4 @@
+
 using System.Diagnostics;
 using System.Text;
 
@@ -6,6 +7,7 @@ using AriaHR.Shared.Services;
 
 using AriaHR.Modules.Attendance.API;
 using AriaHR.Modules.Attendance.Infrastructure;
+using AriaHR.Modules.Attendance.Infrastructure.Persistence;
 
 using AriaHR.Modules.Scheduling.API;
 using AriaHR.Modules.Scheduling.Infrastructure;
@@ -30,12 +32,10 @@ using AriaHR.API.DataRepair;
 using AriaHR.API.Diagnostics;
 using AriaHR.API.Health;
 using AriaHR.API.Infrastructure;
-using AriaHR.Modules.Attendance.Infrastructure.Persistence;
 
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Diagnostics;
-using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -43,12 +43,21 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 
 using Scalar.AspNetCore;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
-#region Application Builder
+// =====================================================
+// 1. APPLICATION BUILDER
+// =====================================================
+
 var builder = WebApplication.CreateBuilder(args);
-#endregion
 
-#region Common Services
+var configuration = builder.Configuration;
+var environment = builder.Environment;
+
+// =====================================================
+// 2. COMMON SERVICES
+// =====================================================
+
 builder.Services.AddHttpContextAccessor();
 
 builder.Services.AddScoped<
@@ -63,9 +72,10 @@ builder.Services
             new UtcDateTimeJsonConverter());
     });
 
-#endregion
+// =====================================================
+// 3. MODULE API REGISTRATION
+// =====================================================
 
-#region Module Api Registration
 builder.Services.AddIdentityApi();
 builder.Services.AddOrganizationApi();
 builder.Services.AddAttendanceApi();
@@ -73,23 +83,27 @@ builder.Services.AddSchedulingApi();
 builder.Services.AddRequestsApi();
 builder.Services.AddNotificationApi();
 builder.Services.AddReportingApi();
-#endregion
 
-#region DataBase Configuration
+// =====================================================
+// 4. DATABASE CONFIGURATION
+// =====================================================
+
 var connectionString =
-    builder.Configuration.GetConnectionString("DefaultConnection");
+    configuration.GetConnectionString("DefaultConnection");
 
 if (string.IsNullOrWhiteSpace(connectionString))
 {
     throw new InvalidOperationException(
         "Database connection string is not configured.");
 }
-#endregion
 
-#region Jwt Configuration
+// =====================================================
+// 5. JWT CONFIGURATION
+// =====================================================
+
 var jwtKey =
-    builder.Configuration["Jwt:SecretKey"]
-    ?? builder.Configuration["Jwt:Key"];
+    configuration["Jwt:SecretKey"]
+    ?? configuration["Jwt:Key"];
 
 if (string.IsNullOrWhiteSpace(jwtKey))
 {
@@ -103,59 +117,83 @@ if (Encoding.UTF8.GetByteCount(jwtKey) < 32)
         "JWT SecretKey must be at least 32 bytes.");
 }
 
+if (jwtKey.StartsWith(
+        "YOUR_DEV_SECRET_KEY",
+        StringComparison.Ordinal))
+{
+    if (environment.IsProduction())
+    {
+        throw new InvalidOperationException(
+            "Production cannot use the development JWT secret.");
+    }
+}
+
 var jwtIssuer =
-    builder.Configuration["Jwt:Issuer"] ?? "AriaHR.API";
+    configuration["Jwt:Issuer"] ?? "AriaHR.API";
 
 var jwtAudience =
-    builder.Configuration["Jwt:Audience"] ?? "AriaHR.Clients";
+    configuration["Jwt:Audience"] ?? "AriaHR.Clients";
 
-builder.Services.AddAuthentication(options =>
-{
-    options.DefaultAuthenticateScheme =
-        JwtBearerDefaults.AuthenticationScheme;
+builder.Services
+    .AddAuthentication(options =>
+    {
+        options.DefaultAuthenticateScheme =
+            JwtBearerDefaults.AuthenticationScheme;
 
-    options.DefaultChallengeScheme =
-        JwtBearerDefaults.AuthenticationScheme;
-})
-.AddJwtBearer(options =>
-{
-    options.TokenValidationParameters =
-        new TokenValidationParameters
-        {
-            ValidateIssuer = true,
-            ValidateAudience = true,
-            ValidateLifetime = true,
-            ValidateIssuerSigningKey = true,
+        options.DefaultChallengeScheme =
+            JwtBearerDefaults.AuthenticationScheme;
+    })
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters =
+            new TokenValidationParameters
+            {
+                ValidateIssuer = true,
+                ValidateAudience = true,
+                ValidateLifetime = true,
+                ValidateIssuerSigningKey = true,
 
-            ValidIssuer = jwtIssuer,
-            ValidAudience = jwtAudience,
+                ValidIssuer = jwtIssuer,
+                ValidAudience = jwtAudience,
 
-            IssuerSigningKey = new SymmetricSecurityKey(
-                Encoding.UTF8.GetBytes(jwtKey))
-        };
-});
-#endregion
+                IssuerSigningKey =
+                    new SymmetricSecurityKey(
+                        Encoding.UTF8.GetBytes(jwtKey))
+            };
+    });
 
-#region Cors Configuration
+// =====================================================
+// 6. CORS CONFIGURATION
+// =====================================================
+
 var allowedOrigins =
-    builder.Configuration
+    configuration
         .GetSection("Cors:AllowedOrigins")
         .Get<string[]>() ?? [];
+
+var validOrigins = allowedOrigins
+    .Where(origin =>
+        !string.IsNullOrWhiteSpace(origin))
+    .Select(origin => origin.Trim())
+    .Distinct(StringComparer.OrdinalIgnoreCase)
+    .ToArray();
+
+if (environment.IsProduction() &&
+    validOrigins.Length == 0)
+{
+    throw new InvalidOperationException(
+        "Production CORS allowed origins are not configured.");
+}
 
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("Frontend", policy =>
     {
-        var origins = allowedOrigins
-            .Where(origin =>
-                !string.IsNullOrWhiteSpace(origin))
-            .ToArray();
-
-        if (origins.Length > 0)
+        if (validOrigins.Length > 0)
         {
-            policy.WithOrigins(origins);
+            policy.WithOrigins(validOrigins);
         }
-        else if (builder.Environment.IsDevelopment())
+        else if (environment.IsDevelopment())
         {
             policy.WithOrigins(
                 "http://localhost:4200",
@@ -168,9 +206,10 @@ builder.Services.AddCors(options =>
     });
 });
 
-#endregion
+// =====================================================
+// 7. AUTHORIZATION POLICIES
+// =====================================================
 
-#region Authorization Policies
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy(
@@ -190,14 +229,13 @@ builder.Services.AddAuthorization(options =>
             "CenterManager",
             "SystemAdmin"));
 });
-#endregion
 
-#region OpenAPi Configuration
+// =====================================================
+// 8. OPENAPI CONFIGURATION
+// =====================================================
 
 builder.Services.AddOpenApi(options =>
 {
-    // JWT SECURITY SCHEME
-
     options.AddDocumentTransformer(
         (document, context, cancellationToken) =>
         {
@@ -219,8 +257,6 @@ builder.Services.AddOpenApi(options =>
 
             return Task.CompletedTask;
         });
-
-    // JWT SECURITY FOR AUTHORIZED OPERATIONS
 
     options.AddOperationTransformer(
         (operation, context, cancellationToken) =>
@@ -259,113 +295,103 @@ builder.Services.AddOpenApi(options =>
         });
 });
 
-#endregion
+// =====================================================
+// 9. HEALTH CHECKS
+// =====================================================
 
-#region Health Checks
-builder.Services.AddHostedService<AttendanceReminderHostedService>();
+builder.Services.AddHostedService<
+    AttendanceReminderHostedService>();
 
-builder.Services.AddHealthChecks()
+builder.Services
+    .AddHealthChecks()
     .AddCheck<DatabaseHealthCheck>(
         "database",
         tags: ["db", "ready"]);
 
-#endregion
+// =====================================================
+// 10. MODULE INFRASTRUCTURE REGISTRATION
+// =====================================================
 
-#region Module Infrastructure Registeration
-
-builder.Services.AddScoped<IAttendanceTransactionCoordinator, AttendanceTransactionCoordinator>();
+builder.Services.AddScoped<
+    IAttendanceTransactionCoordinator,
+    AttendanceTransactionCoordinator>();
 
 builder.Services.AddIdentityModule(
-    builder.Configuration,
+    configuration,
     connectionString);
 
 builder.Services.AddOrganizationModule(
-    builder.Configuration,
+    configuration,
     connectionString);
 
 builder.Services.AddAttendanceModule(
-    builder.Configuration,
+    configuration,
     connectionString);
 
 builder.Services.AddSchedulingModule(
-    builder.Configuration,
+    configuration,
     connectionString);
 
 builder.Services.AddRequestsModule(
-    builder.Configuration,
+    configuration,
     connectionString);
 
 builder.Services.AddNotificationModule(
-    builder.Configuration,
+    configuration,
     connectionString);
 
 builder.Services.AddReportingInfrastructure();
 
-#endregion
+// =====================================================
+// 11. BUILD APPLICATION
+// =====================================================
 
-#region Build Application
 var app = builder.Build();
-#endregion
 
-#region OpenAPi And Scalar Configuration
+// =====================================================
+// 12. STARTUP DIAGNOSTICS
+// =====================================================
+
+var startupLogger =
+    app.Services.GetRequiredService<ILogger<Program>>();
+
+var databaseTarget =
+    DatabaseTargetDescription.Describe(connectionString);
+
 var enableApiDocumentation =
-    app.Environment.IsProduction()
-    || builder.Configuration.GetValue<bool>(
+    configuration.GetValue<bool>(
         "ApiDocumentation:Enabled");
 
-if (enableApiDocumentation)
-{
-    // OPENAPI JSON
-    app.MapOpenApi()
-        .AllowAnonymous();
-
-    // SCALAR UI
-    app.MapScalarApiReference(options =>
-    {
-        options
-            .WithTitle("AriaHR API")
-            .WithTheme(ScalarTheme.Default);
-    })
-    .AllowAnonymous();
-}
-
-#endregion
-
-#region Startup Diagnostics
-
-var startupLogger = app.Services.GetRequiredService<ILogger<Program>>();
-
-var databaseTarget = DatabaseTargetDescription.Describe(connectionString);
-
 startupLogger.LogInformation(
-    "AriaHR starting. Environment={Environment}, DatabaseTarget={DatabaseTarget}, ApiDocumentation={ApiDocumentation}.",
-    app.Environment.EnvironmentName,
+    "AriaHR starting. Environment={Environment}, DatabaseTarget={DatabaseTarget}, ApiDocumentation={ApiDocumentation}",
+    environment.EnvironmentName,
     databaseTarget,
     enableApiDocumentation);
 
-// Tokens signed with the committed development key are forgeable, so a
-// production deployment must not keep using it silently.
-if (jwtKey.StartsWith("YOUR_DEV_SECRET_KEY", StringComparison.Ordinal))
-{
-    startupLogger.LogWarning(
-        "Jwt:SecretKey is still the development placeholder. Set Jwt__SecretKey (at least 32 bytes) in the hosting Application Settings; otherwise issued tokens can be forged.");
-}
+// =====================================================
+// 13. DATABASE CONNECTIVITY CHECK
+// =====================================================
 
-// A missing or stale production connection string used to surface only as an
-// opaque HTTP 500 on the first database call. Probe it once at startup, log the
-// real reason for the hosting log file, and keep the application running.
-if (builder.Configuration.GetValue("Diagnostics:VerifyDatabaseOnStartup", true))
+if (configuration.GetValue(
+        "Diagnostics:VerifyDatabaseOnStartup",
+        true))
 {
     try
     {
-        using var probeTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        using var probeScope = app.Services.CreateScope();
+        using var probeTimeout =
+            new CancellationTokenSource(
+                TimeSpan.FromSeconds(10));
 
-        var identityDb = probeScope.ServiceProvider
-            .GetRequiredService<IdentityDbContext>();
+        using var probeScope =
+            app.Services.CreateScope();
 
-        var canConnect = await identityDb.Database
-            .CanConnectAsync(probeTimeout.Token);
+        var identityDb =
+            probeScope.ServiceProvider
+                .GetRequiredService<IdentityDbContext>();
+
+        var canConnect =
+            await identityDb.Database.CanConnectAsync(
+                probeTimeout.Token);
 
         if (canConnect)
         {
@@ -376,35 +402,59 @@ if (builder.Configuration.GetValue("Diagnostics:VerifyDatabaseOnStartup", true))
         else
         {
             startupLogger.LogError(
-                "Database connectivity check FAILED for {DatabaseTarget}. The server was reached but the database could not be opened. Check the database name and the SQL login permissions.",
+                "Database connectivity check failed for {DatabaseTarget}.",
                 databaseTarget);
         }
     }
-    catch (Exception databaseProbeException)
+    catch (Exception exception)
     {
         startupLogger.LogError(
-            databaseProbeException,
-            "Database connectivity check FAILED for {DatabaseTarget}. Verify ConnectionStrings__DefaultConnection in the hosting Application Settings, SQL Server firewall access and the SQL login.",
-            databaseTarget);
+            exception,
+            "Database connectivity check failed. Verify connection string and SQL Server access.");
     }
 }
 
-#endregion
+// =====================================================
+// 14. OPENAPI AND SCALAR
+// =====================================================
 
-#region Exception Handling
+if (enableApiDocumentation)
+{
+    app.MapOpenApi()
+        .AllowAnonymous();
+
+    app.MapScalarApiReference(options =>
+    {
+        options
+            .WithTitle("AriaHR API")
+            .WithTheme(ScalarTheme.Default);
+    })
+    .AllowAnonymous();
+}
+
+// =====================================================
+// 15. GLOBAL EXCEPTION HANDLING
+// =====================================================
+
 app.UseExceptionHandler(errorApp =>
 {
     errorApp.Run(async context =>
     {
-        var feature = context.Features.Get<IExceptionHandlerFeature>();
+        var feature =
+            context.Features.Get<IExceptionHandlerFeature>();
+
         var exception = feature?.Error;
-        var traceId = Activity.Current?.Id ?? context.TraceIdentifier;
-        var logger = context.RequestServices
-            .GetRequiredService<ILogger<Program>>();
+
+        var traceId =
+            Activity.Current?.Id ?? context.TraceIdentifier;
+
+        var logger =
+            context.RequestServices
+                .GetRequiredService<ILogger<Program>>();
 
         logger.LogError(
             exception,
-            "Unhandled exception. Method={Method}, Path={Path}, TraceId={TraceId}.",
+            "Unhandled exception. Method={Method}, Path={Path}, TraceId={TraceId}",
             context.Request.Method,
             context.Request.Path,
             traceId);
@@ -412,72 +462,100 @@ app.UseExceptionHandler(errorApp =>
         if (context.Response.HasStarted)
         {
             logger.LogWarning(
-                "Response had already started; the error response could not be written. TraceId={TraceId}.",
+                "Response already started. TraceId={TraceId}",
                 traceId);
+
             return;
         }
 
         context.Response.Clear();
-        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
-        context.Response.ContentType = "application/problem+json; charset=utf-8";
 
-        await context.Response.WriteAsJsonAsync(new ProblemDetails
-        {
-            Status = StatusCodes.Status500InternalServerError,
-            Title = "خطای داخلی سرور",
-            Detail = "خطای غیرمنتظره‌ای رخ داد. لطفاً کمی بعد دوباره تلاش کنید.",
-            Extensions = { ["traceId"] = traceId }
-        });
+        context.Response.StatusCode =
+            StatusCodes.Status500InternalServerError;
+
+        context.Response.ContentType =
+            "application/problem+json; charset=utf-8";
+
+        await context.Response.WriteAsJsonAsync(
+            new ProblemDetails
+            {
+                Status =
+                    StatusCodes.Status500InternalServerError,
+
+                Title = "خطای داخلی سرور",
+
+                Detail =
+                    "خطای غیرمنتظره‌ای رخ داد. لطفاً کمی بعد دوباره تلاش کنید.",
+
+                Extensions =
+                {
+                    ["traceId"] = traceId
+                }
+            });
     });
 });
 
-#endregion
+// =====================================================
+// 16. HTTPS AND STATIC FILES
+// =====================================================
 
-#region Https and Static MiddleWare
+if (!environment.IsDevelopment())
+{
+    app.UseHsts();
+}
 
 app.UseHttpsRedirection();
 
 app.UseDefaultFiles();
-
 app.UseStaticFiles();
 
-#endregion
-
-#region Routing and Cors MiddleWare
+// =====================================================
+// 17. ROUTING AND CORS
+// =====================================================
 
 app.UseRouting();
 
 app.UseCors("Frontend");
 
-#endregion
-
-#region Authentication and Authorization MiddleWare
+// =====================================================
+// 18. AUTHENTICATION AND AUTHORIZATION
+// =====================================================
 
 app.UseAuthentication();
 
 app.UseAuthorization();
 
-#endregion
-
-#region Controllers and Data Initialization
+// =====================================================
+// 19. CONTROLLERS
+// =====================================================
 
 app.MapControllers();
 
-if (builder.Configuration.GetValue<bool>(
+// =====================================================
+// 20. DATA INITIALIZATION
+// =====================================================
+
+if (configuration.GetValue<bool>(
         "DataInitialization:RunIdentitySeed"))
 {
+    startupLogger.LogWarning(
+        "Identity seed initialization is enabled.");
+
     await app.SeedIdentityAsync();
 }
 
-if (builder.Configuration.GetValue<bool>(
+if (configuration.GetValue<bool>(
         "DataInitialization:RunCenterManagerRepair"))
 {
+    startupLogger.LogWarning(
+        "Center manager repair is enabled.");
+
     await app.RepairUnlinkedCenterManagersAsync();
 }
 
-#endregion
-
-#region Health EndPoints
+// =====================================================
+// 21. HEALTH ENDPOINTS
+// =====================================================
 
 var healthOptions = new HealthCheckOptions
 {
@@ -490,58 +568,75 @@ app.MapHealthChecks("/health", healthOptions)
 app.MapHealthChecks("/api/health", healthOptions)
     .AllowAnonymous();
 
-#endregion
-
-#region APi Not Found
+// =====================================================
+// 22. API NOT FOUND
+// =====================================================
 
 app.MapFallback("/api/{**slug}", ApiNotFound);
 
-#endregion
-
-#region Angular SPA FallBack
+// =====================================================
+// 23. ANGULAR SPA FALLBACK
+// =====================================================
 
 app.MapFallbackToFile("index.html");
 
-#endregion
-
-#region Run Application
+// =====================================================
+// 24. RUN APPLICATION
+// =====================================================
 
 app.Run();
 
-#endregion
+// =====================================================
+// API NOT FOUND RESULT
+// =====================================================
 
 static IResult ApiNotFound(HttpContext context)
 {
     return Results.Problem(
         title: "API endpoint not found",
-        detail: $"No API endpoint matches {context.Request.Method} {context.Request.Path}.",
+
+        detail:
+            $"No API endpoint matches {context.Request.Method} {context.Request.Path}.",
+
         statusCode: StatusCodes.Status404NotFound,
+
         extensions: new Dictionary<string, object?>
         {
-            ["traceId"] = Activity.Current?.Id ?? context.TraceIdentifier
+            ["traceId"] =
+                Activity.Current?.Id ?? context.TraceIdentifier
         });
 }
+
+// =====================================================
+// HEALTH CHECK RESPONSE
+// =====================================================
 
 static async Task WriteHealthReportAsync(
     HttpContext context,
     HealthReport report)
 {
-    context.Response.ContentType = "application/json; charset=utf-8";
+    context.Response.ContentType =
+        "application/json; charset=utf-8";
 
     var payload = new
     {
         status = report.Status.ToString(),
+
         checkedAtUtc = DateTime.UtcNow,
-        environment = context.RequestServices
-            .GetRequiredService<IHostEnvironment>().EnvironmentName,
+
         checks = report.Entries.Select(entry => new
         {
             name = entry.Key,
+
             status = entry.Value.Status.ToString(),
-            description = entry.Value.Description,
-            durationMs = (int)entry.Value.Duration.TotalMilliseconds
+
+            durationMs =
+                (int)entry.Value.Duration.TotalMilliseconds
         })
     };
 
     await context.Response.WriteAsJsonAsync(payload);
 }
+
+// Required by WebApplicationFactory integration tests.
+public partial class Program;
