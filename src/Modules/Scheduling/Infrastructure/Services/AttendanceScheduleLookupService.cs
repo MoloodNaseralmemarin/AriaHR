@@ -1,5 +1,6 @@
 using AriaHR.Modules.Scheduling.Application.Repositories;
 using AriaHR.Modules.Scheduling.Domain.Entities;
+using AriaHR.Modules.Scheduling.Infrastructure.Persistence;
 using AriaHR.Shared.Contracts.Attendance;
 using Microsoft.EntityFrameworkCore;
 
@@ -8,10 +9,12 @@ namespace AriaHR.Modules.Scheduling.Infrastructure.Services;
 public sealed class AttendanceScheduleLookupService : IAttendanceScheduleLookupService
 {
     private readonly IShiftAssignmentRepository _repository;
+    private readonly SchedulingDbContext? _dbContext;
 
-    public AttendanceScheduleLookupService(IShiftAssignmentRepository repository)
+    public AttendanceScheduleLookupService(IShiftAssignmentRepository repository, SchedulingDbContext? dbContext = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
+        _dbContext = dbContext;
     }
 
     public async Task<IReadOnlyList<AttendanceScheduleEntry>> GetAssignmentsForDateAsync(
@@ -27,8 +30,8 @@ public sealed class AttendanceScheduleLookupService : IAttendanceScheduleLookupS
         }
         else
         {
-            // Fall back: no cross-org query available; return empty to avoid leaking tenants.
-            assignments = Array.Empty<ShiftAssignment>();
+            // Background processing needs all organizations' assignments for the date.
+            assignments = await _repository.GetAllCalendarAssignmentsAsync(localDate, localDate, cancellationToken);
         }
 
         return assignments.Select(Map).ToList();
@@ -44,10 +47,16 @@ public sealed class AttendanceScheduleLookupService : IAttendanceScheduleLookupS
         return assignments.Select(Map).ToList();
     }
 
-    public Task<bool> IsHolidayAsync(Guid organizationId, DateOnly localDate, CancellationToken cancellationToken = default)
+    public async Task<bool> IsHolidayAsync(Guid organizationId, DateOnly localDate, CancellationToken cancellationToken = default)
     {
-        // Holiday calendar is not available in this module; default to non-holiday.
-        return Task.FromResult(false);
+        if (_dbContext == null || organizationId == Guid.Empty)
+        {
+            return false;
+        }
+
+        return await _dbContext.Holidays.AsNoTracking().AnyAsync(
+            h => !h.IsDeleted && h.OrganizationId == organizationId && h.Date == localDate,
+            cancellationToken);
     }
 
     private static AttendanceScheduleEntry Map(ShiftAssignment assignment)

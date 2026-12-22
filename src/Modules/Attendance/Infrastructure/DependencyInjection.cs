@@ -60,6 +60,7 @@ public static class DependencyInjection
         services.AddSingleton<ISmsNotificationService, NoOpSmsNotificationService>();
         services.AddScoped<IAttendanceReportingReadService, AttendanceReportingReadService>();
         services.AddScoped<AttendanceReminderService>();
+        services.AddScoped<IAttendanceReminderCancellationService>(sp => sp.GetRequiredService<AttendanceReminderService>());
         services.AddScoped<IAttendanceEventNotificationService, AttendanceEventNotificationService>();
         services.AddHostedService<AttendanceReminderHostedService>();
 

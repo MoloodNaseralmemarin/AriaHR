@@ -12,17 +12,20 @@ public class SubmitCorrectionRequestUseCase : ISubmitCorrectionRequestUseCase
     private readonly IAttendanceReminderPolicyRepository _policyRepo;
     private readonly ICurrentUserService _currentUser;
     private readonly IEmployeeLookupService _employeeLookup;
+    private readonly IAttendanceCorrectionRepository? _auditRepository;
 
     public SubmitCorrectionRequestUseCase(
         IAttendanceCorrectionRequestRepository repo,
         IAttendanceReminderPolicyRepository policyRepo,
         ICurrentUserService currentUser,
-        IEmployeeLookupService employeeLookup)
+        IEmployeeLookupService employeeLookup,
+        IAttendanceCorrectionRepository? auditRepository = null)
     {
         _repo = repo;
         _policyRepo = policyRepo;
         _currentUser = currentUser;
         _employeeLookup = employeeLookup;
+        _auditRepository = auditRepository;
     }
 
     public async Task<AttendanceCorrectionRequestDto> ExecuteAsync(SubmitCorrectionRequestDto request, CancellationToken ct = default)
@@ -100,6 +103,28 @@ public class SubmitCorrectionRequestUseCase : ISubmitCorrectionRequestUseCase
         };
 
         await _repo.AddAsync(entity, ct);
+
+        if (_auditRepository != null)
+        {
+            await _auditRepository.AddAuditAsync(new AttendanceCorrectionAudit
+            {
+                Id = Guid.NewGuid(),
+                OrganizationId = organizationId,
+                CorrectionRequestId = entity.Id,
+                AttendanceRecordId = entity.AttendanceRecordId,
+                EmployeeId = employeeId,
+                ActorUserId = _currentUser.UserId,
+                Action = "Submitted",
+                Decision = "Pending",
+                Reason = request.Reason,
+                OccurredAtUtc = entity.SubmittedAtUtc,
+                RequestedCheckInTimeUtc = request.RequestedCheckInTimeUtc,
+                RequestedCheckOutTimeUtc = request.RequestedCheckOutTimeUtc,
+                CreatedAtUtc = entity.SubmittedAtUtc
+            }, ct);
+            await _auditRepository.SaveChangesAsync(ct);
+        }
+
         return Map(entity);
     }
 

@@ -1,6 +1,6 @@
 using AriaHR.Modules.Attendance.Application.Options;
 using AriaHR.Modules.Attendance.Application.Repositories;
-using AriaHR.Modules.Attendance.Domain.Entities;
+using AriaHR.Shared.Services;
 using AriaHR.Modules.Attendance.Domain.Entities;
 using AriaHR.Modules.Attendance.Domain.Enums;
 using AriaHR.Shared.Contracts.Attendance;
@@ -21,6 +21,7 @@ public sealed class AttendanceReminderService : IAttendanceReminderCancellationS
     private readonly IAttendanceReminderPublisher _publisher;
     private readonly IAttendanceEmployeeDirectory _employeeDirectory;
     private readonly ICenterSmsPolicyRepository? _centerSmsPolicyRepository;
+    private readonly ILeaveLookupService? _leaveLookupService;
     private readonly AttendanceReminderOptions _options;
     private readonly ILogger<AttendanceReminderService>? _logger;
 
@@ -30,6 +31,7 @@ public sealed class AttendanceReminderService : IAttendanceReminderCancellationS
         IAttendanceRecordRepository attendanceRepository,
         IAttendanceReminderPublisher publisher,
         IAttendanceEmployeeDirectory employeeDirectory,
+        ILeaveLookupService? leaveLookupService = null,
         AttendanceReminderOptions? options = null,
         ILogger<AttendanceReminderService>? logger = null,
         ICenterSmsPolicyRepository? centerSmsPolicyRepository = null)
@@ -39,6 +41,7 @@ public sealed class AttendanceReminderService : IAttendanceReminderCancellationS
         _attendanceRepository = attendanceRepository ?? throw new ArgumentNullException(nameof(attendanceRepository));
         _publisher = publisher ?? throw new ArgumentNullException(nameof(publisher));
         _employeeDirectory = employeeDirectory ?? throw new ArgumentNullException(nameof(employeeDirectory));
+        _leaveLookupService = leaveLookupService;
         _options = options ?? new AttendanceReminderOptions();
         _logger = logger;
         _centerSmsPolicyRepository = centerSmsPolicyRepository;
@@ -83,7 +86,13 @@ public sealed class AttendanceReminderService : IAttendanceReminderCancellationS
                     continue;
                 }
 
-                var timeZone = TimezoneHelper.ResolveTimeZone(TimezoneHelper.IranTimeZoneId);
+                if (_leaveLookupService != null &&
+                    await _leaveLookupService.IsEmployeeOnApprovedLeaveAsync(assignment.EmployeeId, utcNow, cancellationToken))
+                {
+                    continue;
+                }
+
+                var timeZone = TimezoneHelper.ResolveTimeZone(reminderPolicy.TimeZoneId);
                 var attendanceState = await EvaluateAttendanceStateAsync(
                     assignment.EmployeeId,
                     assignment.Date,
@@ -175,7 +184,7 @@ public sealed class AttendanceReminderService : IAttendanceReminderCancellationS
             }
 
             var policy = await _reminderRepository.GetPolicyAsync(dispatch.OrganizationId, false, cancellationToken);
-            var timeZone = TimezoneHelper.ResolveTimeZone(TimezoneHelper.IranTimeZoneId);
+            var timeZone = TimezoneHelper.ResolveTimeZone((policy ?? new AttendanceReminderPolicy()).TimeZoneId);
 
             var centerPolicy = _centerSmsPolicyRepository == null
                 ? null
@@ -270,11 +279,56 @@ public sealed class AttendanceReminderService : IAttendanceReminderCancellationS
         return processed;
     }
 
-    public async Task CancelPendingAsync(
+    public Task CancelPendingAsync(
         Guid organizationId,
         Guid employeeId,
         DateTime eventTimeUtc,
         CancellationToken cancellationToken = default)
+        => CancelPendingByKindAsync(organizationId, employeeId, eventTimeUtc, null, cancellationToken);
+
+    public Task CancelPendingAsync(
+        Guid organizationId,
+        Guid employeeId,
+        DateTime eventTimeUtc,
+        string reminderKind,
+        CancellationToken cancellationToken = default)
+    {
+        bool? checkOut = null;
+        if (!string.IsNullOrWhiteSpace(reminderKind))
+        {
+            if (reminderKind.Contains("CheckOut", StringComparison.OrdinalIgnoreCase))
+            {
+                checkOut = true;
+            }
+            else if (reminderKind.Contains("CheckIn", StringComparison.OrdinalIgnoreCase))
+            {
+                checkOut = false;
+            }
+        }
+
+        return CancelPendingByKindAsync(organizationId, employeeId, eventTimeUtc, checkOut, cancellationToken);
+    }
+
+    public Task CancelPendingCheckInRemindersAsync(
+        Guid organizationId,
+        Guid employeeId,
+        DateTime eventTimeUtc,
+        CancellationToken cancellationToken = default)
+        => CancelPendingByKindAsync(organizationId, employeeId, eventTimeUtc, false, cancellationToken);
+
+    public Task CancelPendingCheckOutRemindersAsync(
+        Guid organizationId,
+        Guid employeeId,
+        DateTime eventTimeUtc,
+        CancellationToken cancellationToken = default)
+        => CancelPendingByKindAsync(organizationId, employeeId, eventTimeUtc, true, cancellationToken);
+
+    private async Task CancelPendingByKindAsync(
+        Guid organizationId,
+        Guid employeeId,
+        DateTime eventTimeUtc,
+        bool? checkOutStageFilter,
+        CancellationToken cancellationToken)
     {
         if (employeeId == Guid.Empty)
         {
@@ -282,7 +336,7 @@ public sealed class AttendanceReminderService : IAttendanceReminderCancellationS
         }
 
         var policy = await _reminderRepository.GetPolicyAsync(organizationId, false, cancellationToken);
-        var timeZone = TimezoneHelper.ResolveTimeZone(TimezoneHelper.IranTimeZoneId);
+        var timeZone = TimezoneHelper.ResolveTimeZone((policy ?? new AttendanceReminderPolicy()).TimeZoneId);
         var localDate = TimezoneHelper.ConvertUtcToLocalDate(NormalizeUtc(eventTimeUtc), timeZone);
 
         var dispatches = await _reminderRepository.GetDispatchesForEmployeeDateAsync(employeeId, localDate, cancellationToken);
@@ -290,13 +344,21 @@ public sealed class AttendanceReminderService : IAttendanceReminderCancellationS
 
         foreach (var dispatch in dispatches)
         {
-            if (dispatch.Status == ReminderStatus.Pending && dispatch.OrganizationId == organizationId)
+            if (dispatch.Status != ReminderStatus.Pending || dispatch.OrganizationId != organizationId)
             {
-                dispatch.Status = ReminderStatus.Cancelled;
-                dispatch.LastError = "Attendance event registered.";
-                dispatch.UpdatedAtUtc = DateTime.UtcNow;
-                changed = true;
+                continue;
             }
+
+            bool isCheckOutStage = dispatch.Stage is ReminderStage.CheckOutFirst or ReminderStage.CheckOutSecond;
+            if (checkOutStageFilter.HasValue && checkOutStageFilter.Value != isCheckOutStage)
+            {
+                continue;
+            }
+
+            dispatch.Status = ReminderStatus.Cancelled;
+            dispatch.LastError = "Attendance event registered.";
+            dispatch.UpdatedAtUtc = DateTime.UtcNow;
+            changed = true;
         }
 
         if (changed)

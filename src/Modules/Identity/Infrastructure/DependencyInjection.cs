@@ -9,6 +9,7 @@ using AriaHR.Modules.Identity.Infrastructure.Persistence;
 using AriaHR.Modules.Identity.Infrastructure.Repositories;
 using AriaHR.Modules.Identity.Infrastructure.Services;
 using AriaHR.Shared.Services;
+using AriaHR.Shared.Contracts.Reporting;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -71,6 +72,7 @@ public static class DependencyInjection
         services.AddScoped<IAuthNotificationService, AuthNotificationService>();
         services.AddScoped<IDeviceSignatureVerifier, DeviceSignatureVerifier>();
         services.AddScoped<ITrustedDeviceLookupService, TrustedDeviceLookupService>();
+        services.AddScoped<IIdentityUserReportingReadService, IdentityUserReportingReadService>();
 
         // Use Cases
         services.AddScoped<SendOtpUseCase>();

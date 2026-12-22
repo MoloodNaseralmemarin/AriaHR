@@ -4,6 +4,7 @@ using AriaHR.Modules.Attendance.Application.DTOs;
 using AriaHR.Modules.Attendance.Application.Exceptions;
 using AriaHR.Modules.Attendance.Application.Repositories;
 using AriaHR.Shared.Services;
+using AriaHR.Modules.Attendance.Application.Services;
 
 namespace AriaHR.Modules.Attendance.Application.UseCases;
 
@@ -22,6 +23,7 @@ public class CheckOutUseCase : ICheckOutUseCase
     private readonly ITrustedDeviceLookupService? _trustedDeviceLookupService;
     private readonly ILeaveLookupService? _leaveLookupService;
     private readonly IAttendanceTransactionCoordinator? _transactionCoordinator;
+    private readonly IAttendanceReminderCancellationService? _reminderCancellationService;
 
     public CheckOutUseCase(
         IAttendanceRecordRepository repository,
@@ -30,7 +32,8 @@ public class CheckOutUseCase : ICheckOutUseCase
         IAttendanceAuthenticationService authenticationService,
         ILeaveLookupService? leaveLookupService = null,
         ITrustedDeviceLookupService? trustedDeviceLookupService = null,
-        IAttendanceTransactionCoordinator? transactionCoordinator = null)
+        IAttendanceTransactionCoordinator? transactionCoordinator = null,
+        IAttendanceReminderCancellationService? reminderCancellationService = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _currentUserService = currentUserService ?? throw new ArgumentNullException(nameof(currentUserService));
@@ -39,6 +42,7 @@ public class CheckOutUseCase : ICheckOutUseCase
         _leaveLookupService = leaveLookupService;
         _trustedDeviceLookupService = trustedDeviceLookupService;
         _transactionCoordinator = transactionCoordinator;
+        _reminderCancellationService = reminderCancellationService;
     }
 
     public async Task<AttendanceRecordDto> ExecuteAsync(CheckOutRequest request, CancellationToken cancellationToken = default)
@@ -222,6 +226,15 @@ public class CheckOutUseCase : ICheckOutUseCase
 
             await _repository.UpdateAsync(activeRecord, cancellationToken);
             await _repository.SaveChangesAsync(cancellationToken);
+
+            if (_reminderCancellationService != null)
+            {
+                await _reminderCancellationService.CancelPendingCheckOutRemindersAsync(
+                    organizationId,
+                    employeeId,
+                    nowUtc,
+                    cancellationToken);
+            }
 
             if (transaction != null)
             {

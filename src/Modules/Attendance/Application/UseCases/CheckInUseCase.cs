@@ -3,6 +3,7 @@ using AriaHR.Modules.Attendance.Application.Authentication;
 using AriaHR.Modules.Attendance.Application.DTOs;
 using AriaHR.Modules.Attendance.Application.Exceptions;
 using AriaHR.Modules.Attendance.Application.Repositories;
+using AriaHR.Modules.Attendance.Application.Services;
 using AriaHR.Modules.Attendance.Domain.Entities;
 using AriaHR.Shared.Services;
 
@@ -23,6 +24,7 @@ public class CheckInUseCase : ICheckInUseCase
     private readonly ITrustedDeviceLookupService? _trustedDeviceLookupService;
     private readonly ILeaveLookupService? _leaveLookupService;
     private readonly IAttendanceTransactionCoordinator? _transactionCoordinator;
+    private readonly IAttendanceReminderCancellationService? _reminderCancellationService;
 
     public CheckInUseCase(
         IAttendanceRecordRepository repository,
@@ -31,7 +33,8 @@ public class CheckInUseCase : ICheckInUseCase
         IAttendanceAuthenticationService authenticationService,
         ILeaveLookupService? leaveLookupService = null,
         ITrustedDeviceLookupService? trustedDeviceLookupService = null,
-        IAttendanceTransactionCoordinator? transactionCoordinator = null)
+        IAttendanceTransactionCoordinator? transactionCoordinator = null,
+        IAttendanceReminderCancellationService? reminderCancellationService = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _currentUserService = currentUserService ?? throw new ArgumentNullException(nameof(currentUserService));
@@ -40,6 +43,7 @@ public class CheckInUseCase : ICheckInUseCase
         _leaveLookupService = leaveLookupService;
         _trustedDeviceLookupService = trustedDeviceLookupService;
         _transactionCoordinator = transactionCoordinator;
+        _reminderCancellationService = reminderCancellationService;
     }
 
     public async Task<AttendanceRecordDto> ExecuteAsync(CheckInRequest request, CancellationToken cancellationToken = default)
@@ -193,6 +197,15 @@ public class CheckInUseCase : ICheckInUseCase
 
             await _repository.AddAsync(record, cancellationToken);
             await _repository.SaveChangesAsync(cancellationToken);
+
+            if (_reminderCancellationService != null)
+            {
+                await _reminderCancellationService.CancelPendingCheckInRemindersAsync(
+                    organizationId,
+                    employeeId,
+                    nowUtc,
+                    cancellationToken);
+            }
 
             if (transaction != null)
             {
