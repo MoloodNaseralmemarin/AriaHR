@@ -8,5 +8,6 @@ public interface IUpdateShiftUseCase
         Guid id,
         UpdateShiftRequest request,
         Guid targetOrganizationId,
+        Guid? updatedByUserId = null,
         CancellationToken cancellationToken = default);
 }

@@ -1,6 +1,7 @@
 using AriaHR.Modules.Scheduling.Application.Repositories;
 using AriaHR.Modules.Scheduling.Application.UseCases.AssignShift;
 using AriaHR.Modules.Scheduling.Application.UseCases.DefineShift;
+using AriaHR.Modules.Scheduling.Application.UseCases.DeleteShift;
 using AriaHR.Modules.Scheduling.Application.UseCases.GetActiveShifts;
 using AriaHR.Modules.Scheduling.Application.UseCases.GetEmployeeShiftCalendar;
 using AriaHR.Modules.Scheduling.Application.UseCases.ActivateShift;
@@ -61,6 +62,7 @@ public static class DependencyInjection
         services.AddScoped<IUpdateShiftUseCase, UpdateShiftUseCase>();
         services.AddScoped<IActivateShiftUseCase, ActivateShiftUseCase>();
         services.AddScoped<IDeactivateShiftUseCase, DeactivateShiftUseCase>();
+        services.AddScoped<IDeleteShiftUseCase, DeleteShiftUseCase>();
         services.AddScoped<IAssignShiftUseCase, AssignShiftUseCase>();
         services.AddScoped<IGetShiftCalendarUseCase, GetShiftCalendarUseCase>();
         services.AddScoped<IGetEmployeeShiftCalendarUseCase, GetEmployeeShiftCalendarUseCase>();

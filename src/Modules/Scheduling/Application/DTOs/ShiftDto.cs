@@ -9,4 +9,5 @@ public record ShiftDto(
     bool IsActive,
     string? DeactivationReason = null,
     DateTime? DeactivatedAtUtc = null,
-    Guid? DeactivatedByUserId = null);
+    Guid? DeactivatedByUserId = null,
+    int DurationMinutes = 0);

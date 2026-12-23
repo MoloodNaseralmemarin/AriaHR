@@ -1,21 +1,29 @@
 using AriaHR.Modules.Scheduling.Application.DTOs;
+using AriaHR.Modules.Scheduling.Application.Mappings;
 using AriaHR.Modules.Scheduling.Application.Repositories;
+using AriaHR.Modules.Scheduling.Application.Shifts;
 using AriaHR.Modules.Scheduling.Domain.Entities;
+using Microsoft.Extensions.Logging;
 
 namespace AriaHR.Modules.Scheduling.Application.UseCases.DefineShift;
 
 public class DefineShiftUseCase : IDefineShiftUseCase
 {
     private readonly IShiftRepository _shiftRepository;
+    private readonly ILogger<DefineShiftUseCase>? _logger;
 
-    public DefineShiftUseCase(IShiftRepository shiftRepository)
+    public DefineShiftUseCase(
+        IShiftRepository shiftRepository,
+        ILogger<DefineShiftUseCase>? logger = null)
     {
         _shiftRepository = shiftRepository ?? throw new ArgumentNullException(nameof(shiftRepository));
+        _logger = logger;
     }
 
     public async Task<ShiftDto> ExecuteAsync(
         DefineShiftRequest request,
         Guid targetOrganizationId,
+        Guid? createdByUserId = null,
         CancellationToken cancellationToken = default)
     {
         if (request == null)
@@ -23,17 +31,21 @@ public class DefineShiftUseCase : IDefineShiftUseCase
             throw new ArgumentNullException(nameof(request));
         }
 
-        if (string.IsNullOrWhiteSpace(request.Name))
-        {
-            throw new ArgumentException("نام شیفت الزامی است.", nameof(request));
-        }
-
         if (targetOrganizationId == Guid.Empty)
         {
-            throw new ArgumentException("شناسه سازمان الزامی است.", nameof(targetOrganizationId));
+            throw new ArgumentException("شناسه سازمان الزامی است.");
         }
 
-        bool exists = await _shiftRepository.ExistsByNameAsync(request.Name.Trim(), targetOrganizationId, cancellationToken);
+        ShiftTimeRules.ValidateNameAndTimes(request.Name, request.StartTime, request.EndTime);
+
+        string normalizedName = request.Name.Trim();
+
+        bool exists = await _shiftRepository.ExistsByNameAsync(
+            normalizedName,
+            targetOrganizationId,
+            excludeShiftId: null,
+            cancellationToken);
+
         if (exists)
         {
             throw new InvalidOperationException("شیفتی با این نام در این سازمان قبلاً ثبت شده است.");
@@ -43,22 +55,24 @@ public class DefineShiftUseCase : IDefineShiftUseCase
         {
             Id = Guid.NewGuid(),
             OrganizationId = targetOrganizationId,
-            Name = request.Name.Trim(),
+            Name = normalizedName,
             StartTime = request.StartTime,
             EndTime = request.EndTime,
             IsActive = request.IsActive,
-            CreatedAtUtc = DateTime.UtcNow
+            CreatedAtUtc = DateTime.UtcNow,
+            CreatedByUserId = createdByUserId
         };
 
         await _shiftRepository.AddAsync(shift, cancellationToken);
         await _shiftRepository.SaveChangesAsync(cancellationToken);
 
-        return new ShiftDto(
+        _logger?.LogInformation(
+            "Shift created: ShiftId={ShiftId} OrganizationId={OrganizationId} CreatedByUserId={CreatedByUserId} IsOvernight={IsOvernight}",
             shift.Id,
             shift.OrganizationId,
-            shift.Name,
-            shift.StartTime,
-            shift.EndTime,
-            shift.IsActive);
+            createdByUserId,
+            ShiftTimeRules.IsOvernight(shift.StartTime, shift.EndTime));
+
+        return shift.ToDto();
     }
 }

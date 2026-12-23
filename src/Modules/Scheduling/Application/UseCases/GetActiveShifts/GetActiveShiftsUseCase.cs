@@ -1,4 +1,5 @@
 using AriaHR.Modules.Scheduling.Application.DTOs;
+using AriaHR.Modules.Scheduling.Application.Mappings;
 using AriaHR.Modules.Scheduling.Application.Repositories;
 
 namespace AriaHR.Modules.Scheduling.Application.UseCases.GetActiveShifts;
@@ -18,18 +19,11 @@ public class GetActiveShiftsUseCase : IGetActiveShiftsUseCase
     {
         if (organizationId == Guid.Empty)
         {
-            throw new ArgumentException("شناسه سازمان الزامی است.", nameof(organizationId));
+            throw new ArgumentException("شناسه سازمان الزامی است.");
         }
 
         var shifts = await _shiftRepository.GetActiveShiftsByOrganizationIdAsync(organizationId, cancellationToken);
 
-        return shifts.Select(s => new ShiftDto(
-            s.Id,
-            s.OrganizationId,
-            s.Name,
-            s.StartTime,
-            s.EndTime,
-            s.IsActive
-        )).ToList();
+        return shifts.Select(s => s.ToDto()).ToList();
     }
 }

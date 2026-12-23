@@ -49,6 +49,11 @@ public class AssignShiftUseCase : IAssignShiftUseCase
             throw new InvalidOperationException("شیفت مورد نظر در این سازمان یافت نشد.");
         }
 
+        if (!shift.IsActive)
+        {
+            throw new InvalidOperationException("شیفت انتخاب شده غیرفعال است و امکان تخصیص آن وجود ندارد.");
+        }
+
         bool hasAssignment = await _shiftAssignmentRepository.HasAssignmentOnDateAsync(
             request.EmployeeId, request.Date, cancellationToken);
 

@@ -105,7 +105,8 @@ namespace AriaHR.Modules.Scheduling.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Name")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
 
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uniqueidentifier");
@@ -114,12 +115,22 @@ namespace AriaHR.Modules.Scheduling.Infrastructure.Persistence.Migrations
                         .HasColumnType("time");
 
                     b.Property<DateTime?>("UpdatedAtUtc")
+                        .IsConcurrencyToken()
                         .HasColumnType("datetime2");
 
                     b.Property<Guid?>("UpdatedByUserId")
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("OrganizationId", "IsActive")
+                        .HasDatabaseName("IX_Shifts_OrganizationId_IsActive")
+                        .HasFilter("[IsDeleted] = 0");
+
+                    b.HasIndex("OrganizationId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Shifts_OrganizationId_Name")
+                        .HasFilter("[IsDeleted] = 0");
 
                     b.ToTable("Shifts");
                 });
@@ -176,6 +187,15 @@ namespace AriaHR.Modules.Scheduling.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ShiftId");
+
+                    b.HasIndex("EmployeeId", "Date")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ShiftAssignments_EmployeeId_Date")
+                        .HasFilter("[IsDeleted] = 0");
+
+                    b.HasIndex("OrganizationId", "Date")
+                        .HasDatabaseName("IX_ShiftAssignments_OrganizationId_Date")
+                        .HasFilter("[IsDeleted] = 0");
 
                     b.ToTable("ShiftAssignments");
                 });

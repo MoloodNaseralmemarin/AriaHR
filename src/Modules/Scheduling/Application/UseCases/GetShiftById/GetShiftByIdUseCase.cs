@@ -1,4 +1,5 @@
 using AriaHR.Modules.Scheduling.Application.DTOs;
+using AriaHR.Modules.Scheduling.Application.Mappings;
 using AriaHR.Modules.Scheduling.Application.Repositories;
 
 namespace AriaHR.Modules.Scheduling.Application.UseCases.GetShiftById;
@@ -28,12 +29,6 @@ public class GetShiftByIdUseCase : IGetShiftByIdUseCase
             return null;
         }
 
-        return new ShiftDto(
-            shift.Id,
-            shift.OrganizationId,
-            shift.Name,
-            shift.StartTime,
-            shift.EndTime,
-            shift.IsActive);
+        return shift.ToDto();
     }
 }
