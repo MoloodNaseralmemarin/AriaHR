@@ -25,6 +25,36 @@ public class DeviceReplacementRequest : BaseEntity
     public string NewDeviceId { get; set; } = string.Empty;
 
     /// <summary>
+    /// The public key (PEM) of the new device. Only the public key is stored.
+    /// </summary>
+    public string? NewDevicePublicKey { get; set; }
+
+    /// <summary>
+    /// The key algorithm of the new device (RS256 or ES256).
+    /// </summary>
+    public string? NewDeviceKeyAlgorithm { get; set; }
+
+    /// <summary>
+    /// SHA-256 thumbprint of the new device public key.
+    /// </summary>
+    public string? NewDevicePublicKeyThumbprint { get; set; }
+
+    /// <summary>
+    /// SHA-256 hash of the client-generated new device identifier. The raw identifier is never stored.
+    /// </summary>
+    public string? NewDeviceIdentifierHash { get; set; }
+
+    /// <summary>
+    /// The platform of the new device.
+    /// </summary>
+    public string? NewDevicePlatform { get; set; }
+
+    /// <summary>
+    /// The name of the new device.
+    /// </summary>
+    public string? NewDeviceName { get; set; }
+
+    /// <summary>
     /// The reason the employee provided for replacing the device.
     /// </summary>
     public string ReplacementReason { get; set; } = string.Empty;

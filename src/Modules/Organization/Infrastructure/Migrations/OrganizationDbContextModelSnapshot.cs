@@ -187,6 +187,24 @@ namespace AriaHR.Modules.Organization.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<string>("NewDeviceIdentifierHash")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("NewDeviceKeyAlgorithm")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("NewDeviceName")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("NewDevicePlatform")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("NewDevicePublicKey")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("NewDevicePublicKeyThumbprint")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<Guid>("OldTrustedDeviceId")
                         .HasColumnType("uniqueidentifier");
 

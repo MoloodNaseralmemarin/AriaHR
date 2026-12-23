@@ -17,17 +17,20 @@ public class SubmitDeviceReplacementRequest : ISubmitDeviceReplacementRequestUse
     private readonly ITrustedDeviceService _trustedDeviceService;
     private readonly IEmployeeLookupService _employeeLookupService;
     private readonly ICurrentUserService _currentUserService;
+    private readonly AriaHR.Modules.Identity.Application.Services.IDeviceSignatureVerifier? _deviceSignatureVerifier;
 
     public SubmitDeviceReplacementRequest(
         IDeviceReplacementRequestRepository repository,
         ITrustedDeviceService trustedDeviceService,
         IEmployeeLookupService employeeLookupService,
-        ICurrentUserService currentUserService)
+        ICurrentUserService currentUserService,
+        AriaHR.Modules.Identity.Application.Services.IDeviceSignatureVerifier? deviceSignatureVerifier = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _trustedDeviceService = trustedDeviceService ?? throw new ArgumentNullException(nameof(trustedDeviceService));
         _employeeLookupService = employeeLookupService ?? throw new ArgumentNullException(nameof(employeeLookupService));
         _currentUserService = currentUserService ?? throw new ArgumentNullException(nameof(currentUserService));
+        _deviceSignatureVerifier = deviceSignatureVerifier;
     }
 
     public async Task<DeviceReplacementRequestDto> ExecuteAsync(
@@ -73,12 +76,35 @@ public class SubmitDeviceReplacementRequest : ISubmitDeviceReplacementRequestUse
             throw new InvalidOperationException("شما در حال حاضر یک درخواست تغییر دستگاه در انتظار تایید دارید. لطفاً ابتدا وضعیت درخواست فعلی را بررسی کنید.");
         }
 
+        string? newPublicKey = string.IsNullOrWhiteSpace(request.NewDevicePublicKey) ? null : request.NewDevicePublicKey.Trim();
+        string? newKeyAlgorithm = string.IsNullOrWhiteSpace(request.NewDeviceKeyAlgorithm) ? null : request.NewDeviceKeyAlgorithm.Trim().ToUpperInvariant();
+
+        if (newPublicKey != null || newKeyAlgorithm != null)
+        {
+            if (newPublicKey == null || newKeyAlgorithm == null)
+            {
+                throw new InvalidOperationException("کلید عمومی و الگوریتم دستگاه جدید الزامی است.");
+            }
+
+            if (_deviceSignatureVerifier != null &&
+                !_deviceSignatureVerifier.IsValidPublicKey(newPublicKey, newKeyAlgorithm))
+            {
+                throw new InvalidOperationException("کلید عمومی یا الگوریتم دستگاه جدید نامعتبر است.");
+            }
+        }
+
         // Create the replacement request
         var replacementRequest = new DeviceReplacementRequest
         {
             EmployeeId = employeeId,
             OldTrustedDeviceId = activeDevice.Id,
             NewDeviceId = request.NewDeviceId,
+            NewDevicePublicKey = newPublicKey,
+            NewDeviceKeyAlgorithm = newKeyAlgorithm,
+            NewDevicePublicKeyThumbprint = null,
+            NewDeviceIdentifierHash = AriaHR.Modules.Identity.Application.Services.DeviceIdentifierHasher.IsValid(request.NewDeviceId) ? AriaHR.Modules.Identity.Application.Services.DeviceIdentifierHasher.Hash(request.NewDeviceId) : null,
+            NewDevicePlatform = string.IsNullOrWhiteSpace(request.NewDevicePlatform) ? "unknown" : request.NewDevicePlatform.Trim(),
+            NewDeviceName = string.IsNullOrWhiteSpace(request.NewDeviceName) ? null : request.NewDeviceName.Trim(),
             ReplacementReason = request.ReplacementReason,
             Status = DeviceReplacementRequest.DeviceReplacementRequestStatus.Pending,
             OrganizationId = organizationId,

@@ -50,6 +50,9 @@ public static class AttendanceErrorCodes
     public const string DeviceMismatch = "DEVICE_MISMATCH";
     public const string ChallengeInvalid = "CHALLENGE_INVALID";
     public const string SignatureInvalid = "SIGNATURE_INVALID";
+    public const string DeviceSignatureInvalid = "DEVICE_SIGNATURE_INVALID";
+    public const string TrustedDeviceRequired = "TRUSTED_DEVICE_REQUIRED";
+    public const string DeviceChangePending = "DEVICE_CHANGE_PENDING";
 
     /// <summary>The work location has no supported verification mode (<c>GPS_ONLY</c> / <c>QR_CODE_AND_GPS</c>).</summary>
     public const string AttendanceMethodInvalid = "ATTENDANCE_METHOD_INVALID";

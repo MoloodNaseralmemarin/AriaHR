@@ -77,7 +77,10 @@ public static class DependencyInjection
         services.AddScoped<IOrganizationLookupService, OrganizationLookupService>();
         services.AddScoped<IWorkLocationLookupService, WorkLocationLookupService>();
         services.AddScoped<ITrustedDeviceRepository, TrustedDeviceRepository>();
-        services.AddScoped<IDeviceReplacementRequestRepository, DeviceReplacementRequestRepository>();
+        services.AddScoped<IDeviceReplacementRequestRepository>(sp =>
+            new DeviceReplacementRequestRepository(
+                sp.GetRequiredService<OrganizationDbContext>(),
+                sp.GetRequiredService<AriaHR.Modules.Identity.Infrastructure.Persistence.IdentityDbContext>()));
         services.AddScoped<ITrustedDeviceService, TrustedDeviceService>();
         services.AddScoped<ISubmitDeviceReplacementRequestUseCase, SubmitDeviceReplacementRequest>();
         services.AddScoped<IGetDeviceReplacementRequestHistoryUseCase, GetDeviceReplacementRequestHistory>();
