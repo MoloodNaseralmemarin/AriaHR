@@ -50,8 +50,8 @@ public class GetCenterManagerDashboardUseCase : ICenterManagerDashboardUseCase
         }
 
         var today = TimezoneHelper.GetIranToday();
-        var todayStartUtc = today.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
-        var tomorrowStartUtc = today.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var todayStartUtc = TimezoneHelper.ConvertIranLocalDateToUtcStart(today);
+        var tomorrowStartUtc = TimezoneHelper.ConvertIranLocalDateToUtcEndExclusive(today);
 
         // 1. Active employees in manager's center
         var activeEmployeeIds = await _organizationDbContext.Employees
