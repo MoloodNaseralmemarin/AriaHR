@@ -23,6 +23,7 @@ public class AttendanceController : ControllerBase
     private readonly IGetMyAttendanceAuthenticationConfigUseCase? _getMyAttendanceAuthenticationConfigUseCase;
     private readonly IGetMyWorkLocationsUseCase? _getMyWorkLocationsUseCase;
     private readonly IGetMyAttendanceSummaryUseCase? _getMyAttendanceSummaryUseCase;
+    private readonly IGetMyDeviceStatusUseCase? _getMyDeviceStatusUseCase;
 
     public AttendanceController(
         ICheckInUseCase checkInUseCase,
@@ -34,7 +35,8 @@ public class AttendanceController : ControllerBase
         IScanAttendanceUseCase scanAttendanceUseCase,
         IGetMyAttendanceAuthenticationConfigUseCase? getMyAttendanceAuthenticationConfigUseCase = null,
         IGetMyWorkLocationsUseCase? getMyWorkLocationsUseCase = null,
-        IGetMyAttendanceSummaryUseCase? getMyAttendanceSummaryUseCase = null)
+        IGetMyAttendanceSummaryUseCase? getMyAttendanceSummaryUseCase = null,
+        IGetMyDeviceStatusUseCase? getMyDeviceStatusUseCase = null)
     {
         _checkInUseCase = checkInUseCase ?? throw new ArgumentNullException(nameof(checkInUseCase));
         _checkOutUseCase = checkOutUseCase ?? throw new ArgumentNullException(nameof(checkOutUseCase));
@@ -46,6 +48,7 @@ public class AttendanceController : ControllerBase
         _getMyAttendanceAuthenticationConfigUseCase = getMyAttendanceAuthenticationConfigUseCase;
         _getMyWorkLocationsUseCase = getMyWorkLocationsUseCase;
         _getMyAttendanceSummaryUseCase = getMyAttendanceSummaryUseCase;
+        _getMyDeviceStatusUseCase = getMyDeviceStatusUseCase;
     }
 
     /// <summary>
@@ -126,6 +129,37 @@ public class AttendanceController : ControllerBase
             {
                 Status = StatusCodes.Status403Forbidden,
                 Title = "پیکربندی حضور",
+                Detail = ex.Message
+            });
+        }
+    }
+
+    [HttpGet("device-status")]
+    [ProducesResponseType(typeof(DeviceStatusDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    /// <summary>
+    /// Returns the approval status of the signed-in employee's current attendance device.
+    /// Device identity is resolved on the server from the authenticated user; client-supplied device identifiers are not trusted.
+    /// </summary>
+    public async Task<IActionResult> GetDeviceStatus(CancellationToken cancellationToken)
+    {
+        if (_getMyDeviceStatusUseCase == null)
+        {
+            return StatusCode(StatusCodes.Status500InternalServerError, "Service not configured.");
+        }
+
+        try
+        {
+            var result = await _getMyDeviceStatusUseCase.ExecuteAsync(cancellationToken);
+            return Ok(result);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return Unauthorized(new ProblemDetails
+            {
+                Status = StatusCodes.Status401Unauthorized,
+                Title = "دسترسی غیرمجاز",
                 Detail = ex.Message
             });
         }

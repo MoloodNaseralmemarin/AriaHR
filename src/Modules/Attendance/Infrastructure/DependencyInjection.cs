@@ -80,6 +80,7 @@ public static class DependencyInjection
         services.AddScoped<IUpdateAttendanceStatusUseCase, UpdateAttendanceStatusUseCase>();
         services.AddScoped<IScanAttendanceUseCase, ScanAttendanceUseCase>();
         services.AddScoped<IGetMyAttendanceAuthenticationConfigUseCase, GetMyAttendanceAuthenticationConfigUseCase>();
+        services.AddScoped<IGetMyDeviceStatusUseCase, GetMyDeviceStatusUseCase>();
         services.AddScoped<IGetMyWorkLocationsUseCase, GetMyWorkLocationsUseCase>();
         services.AddScoped<IGetCenterSmsPolicyUseCase, GetCenterSmsPolicyUseCase>();
         services.AddScoped<IUpdateCenterSmsPolicyUseCase, UpdateCenterSmsPolicyUseCase>();

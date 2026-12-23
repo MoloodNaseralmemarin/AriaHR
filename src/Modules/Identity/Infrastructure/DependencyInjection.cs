@@ -72,6 +72,7 @@ public static class DependencyInjection
         services.AddScoped<IAuthNotificationService, AuthNotificationService>();
         services.AddScoped<IDeviceSignatureVerifier, DeviceSignatureVerifier>();
         services.AddScoped<ITrustedDeviceLookupService, TrustedDeviceLookupService>();
+        services.AddScoped<ITrustedDeviceStatusService, TrustedDeviceStatusService>();
         services.AddScoped<IIdentityUserReportingReadService, IdentityUserReportingReadService>();
 
         // Use Cases
