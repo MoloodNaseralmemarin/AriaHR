@@ -18,7 +18,7 @@ public sealed class AttendanceReminderService : IAttendanceReminderCancellationS
         private readonly IAttendanceScheduleLookupService _scheduleLookup;
     private readonly IAttendanceReminderRepository _reminderRepository;
     private readonly IAttendanceRecordRepository _attendanceRepository;
-    private readonly IAttendanceReminderPublisher _publisher;
+    private readonly IAttendanceReminderPublisher? _publisher;
     private readonly IAttendanceEmployeeDirectory _employeeDirectory;
     private readonly ICenterSmsPolicyRepository? _centerSmsPolicyRepository;
     private readonly ILeaveLookupService? _leaveLookupService;
@@ -29,7 +29,7 @@ public sealed class AttendanceReminderService : IAttendanceReminderCancellationS
         IAttendanceScheduleLookupService scheduleLookup,
         IAttendanceReminderRepository reminderRepository,
         IAttendanceRecordRepository attendanceRepository,
-        IAttendanceReminderPublisher publisher,
+        IAttendanceReminderPublisher? publisher,
         IAttendanceEmployeeDirectory employeeDirectory,
         ILeaveLookupService? leaveLookupService = null,
         AttendanceReminderOptions? options = null,
@@ -39,7 +39,7 @@ public sealed class AttendanceReminderService : IAttendanceReminderCancellationS
         _scheduleLookup = scheduleLookup ?? throw new ArgumentNullException(nameof(scheduleLookup));
         _reminderRepository = reminderRepository ?? throw new ArgumentNullException(nameof(reminderRepository));
         _attendanceRepository = attendanceRepository ?? throw new ArgumentNullException(nameof(attendanceRepository));
-        _publisher = publisher ?? throw new ArgumentNullException(nameof(publisher));
+        _publisher = publisher;
         _employeeDirectory = employeeDirectory ?? throw new ArgumentNullException(nameof(employeeDirectory));
         _leaveLookupService = leaveLookupService;
         _options = options ?? new AttendanceReminderOptions();
@@ -236,6 +236,13 @@ public sealed class AttendanceReminderService : IAttendanceReminderCancellationS
 
             try
             {
+                if (_publisher == null)
+                {
+                    dispatch.LastError = "Notification infrastructure is unavailable.";
+                    await FailOrRetryAsync(dispatch, cancellationToken);
+                    continue;
+                }
+
                 var recipientUserId = await _employeeDirectory.GetUserIdForEmployeeAsync(dispatch.EmployeeId, cancellationToken);
                 if (!recipientUserId.HasValue || recipientUserId.Value == Guid.Empty)
                 {
@@ -249,7 +256,7 @@ public sealed class AttendanceReminderService : IAttendanceReminderCancellationS
                     ? "خروج شما برای شیفت امروز ثبت نشده است. لطفاً خروج خود را ثبت کنید."
                     : "ورود شما برای شیفت امروز ثبت نشده است. لطفاً ورود خود را ثبت کنید.";
 
-                await _publisher.PublishAsync(
+                var notificationId = await _publisher.PublishAsync(
                     new AttendanceReminderMessage(
                         dispatch.Id,
                         dispatch.OrganizationId,
@@ -262,6 +269,7 @@ public sealed class AttendanceReminderService : IAttendanceReminderCancellationS
                         dispatch.DueAtUtc),
                     cancellationToken);
 
+                dispatch.NotificationId = notificationId;
                 dispatch.Status = ReminderStatus.Sent;
                 dispatch.SentAtUtc = utcNow;
                 dispatch.LastError = null;
@@ -369,10 +377,8 @@ public sealed class AttendanceReminderService : IAttendanceReminderCancellationS
 
     private async Task FailOrRetryAsync(AttendanceReminderDispatch dispatch, CancellationToken cancellationToken)
     {
-        dispatch.Attempts++;
-
-        // TryClaimForDispatch already increments Attempts for relational databases.
-        // For in-memory tracking fallback, the claim incremented it once; do not double count there.
+        // Attempts is incremented when the dispatch is claimed for processing.
+        // Do not increment again here to avoid double counting.
         if (dispatch.Attempts > _options.MaxAttempts)
         {
             dispatch.Status = ReminderStatus.Failed;

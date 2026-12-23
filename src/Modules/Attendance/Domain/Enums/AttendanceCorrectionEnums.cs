@@ -30,7 +30,8 @@ public enum ReminderStatus
     Pending = 1,
     Sent = 2,
     Cancelled = 3,
-    Failed = 4
+    Failed = 4,
+    Processing = 5
 }
 
 public enum IncompleteAttendanceReason

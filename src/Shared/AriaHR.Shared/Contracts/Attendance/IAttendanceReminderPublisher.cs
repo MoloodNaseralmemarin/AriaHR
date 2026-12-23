@@ -25,5 +25,5 @@ public interface IAttendanceReminderPublisher
     /// Publishes the in-app notification and triggers push delivery.
     /// Must be idempotent for the same reminder identifier.
     /// </summary>
-    Task PublishAsync(AttendanceReminderMessage message, CancellationToken cancellationToken = default);
+    Task<Guid> PublishAsync(AttendanceReminderMessage message, CancellationToken cancellationToken = default);
 }
