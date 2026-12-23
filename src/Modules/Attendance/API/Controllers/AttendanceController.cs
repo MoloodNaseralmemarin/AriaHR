@@ -22,6 +22,7 @@ public class AttendanceController : ControllerBase
     private readonly IScanAttendanceUseCase _scanAttendanceUseCase;
     private readonly IGetMyAttendanceAuthenticationConfigUseCase? _getMyAttendanceAuthenticationConfigUseCase;
     private readonly IGetMyWorkLocationsUseCase? _getMyWorkLocationsUseCase;
+    private readonly IGetMyAttendanceSummaryUseCase? _getMyAttendanceSummaryUseCase;
 
     public AttendanceController(
         ICheckInUseCase checkInUseCase,
@@ -32,7 +33,8 @@ public class AttendanceController : ControllerBase
         IUpdateAttendanceStatusUseCase updateAttendanceStatusUseCase,
         IScanAttendanceUseCase scanAttendanceUseCase,
         IGetMyAttendanceAuthenticationConfigUseCase? getMyAttendanceAuthenticationConfigUseCase = null,
-        IGetMyWorkLocationsUseCase? getMyWorkLocationsUseCase = null)
+        IGetMyWorkLocationsUseCase? getMyWorkLocationsUseCase = null,
+        IGetMyAttendanceSummaryUseCase? getMyAttendanceSummaryUseCase = null)
     {
         _checkInUseCase = checkInUseCase ?? throw new ArgumentNullException(nameof(checkInUseCase));
         _checkOutUseCase = checkOutUseCase ?? throw new ArgumentNullException(nameof(checkOutUseCase));
@@ -43,6 +45,7 @@ public class AttendanceController : ControllerBase
         _scanAttendanceUseCase = scanAttendanceUseCase ?? throw new ArgumentNullException(nameof(scanAttendanceUseCase));
         _getMyAttendanceAuthenticationConfigUseCase = getMyAttendanceAuthenticationConfigUseCase;
         _getMyWorkLocationsUseCase = getMyWorkLocationsUseCase;
+        _getMyAttendanceSummaryUseCase = getMyAttendanceSummaryUseCase;
     }
 
     /// <summary>
@@ -354,6 +357,23 @@ public class AttendanceController : ControllerBase
         CancellationToken cancellationToken)
     {
         var result = await _getMyAttendanceHistoryUseCase.ExecuteAsync(startDate, endDate, cancellationToken);
+        return Ok(result);
+    }
+
+    [HttpGet("my/summary")]
+    [ProducesResponseType(typeof(IReadOnlyList<DailyAttendanceSummaryDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> GetMySummary(
+        [FromQuery] DateOnly? startDate,
+        [FromQuery] DateOnly? endDate,
+        CancellationToken cancellationToken)
+    {
+        if (_getMyAttendanceSummaryUseCase == null)
+        {
+            return StatusCode(StatusCodes.Status500InternalServerError, "Service not configured.");
+        }
+
+        var result = await _getMyAttendanceSummaryUseCase.ExecuteAsync(startDate, endDate, cancellationToken);
         return Ok(result);
     }
 

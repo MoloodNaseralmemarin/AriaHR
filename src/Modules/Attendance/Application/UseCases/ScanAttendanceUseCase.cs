@@ -517,6 +517,7 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
             AllowedRadiusInMeters = workLocation?.AllowedRadiusInMeters,
             RegisteredAtUtc = action == CheckInAction ? record.CheckInTime : record.CheckOutTime,
             AttendanceStatus = record.Status,
+            DurationSeconds = Services.AttendanceDurationCalculator.Calculate(record)?.TotalSeconds,
             IsReplay = true
         };
 
@@ -551,6 +552,7 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
             GeofenceOutcome = authentication.Geofence.Outcome.ToString(),
             RegisteredAtUtc = action == CheckInAction ? record.CheckInTime : record.CheckOutTime,
             AttendanceStatus = record.Status,
+            DurationSeconds = Services.AttendanceDurationCalculator.Calculate(record)?.TotalSeconds,
             IsLate = isLate,
             IsEarlyDeparture = isEarlyDeparture,
             ShiftName = shiftName,

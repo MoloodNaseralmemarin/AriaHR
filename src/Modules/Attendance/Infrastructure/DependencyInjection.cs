@@ -69,6 +69,7 @@ public static class DependencyInjection
         services.AddScoped<ICheckOutUseCase, CheckOutUseCase>();
         services.AddScoped<IGetMyAttendanceStatusUseCase, GetMyAttendanceStatusUseCase>();
         services.AddScoped<IGetMyAttendanceHistoryUseCase, GetMyAttendanceHistoryUseCase>();
+        services.AddScoped<IGetMyAttendanceSummaryUseCase, GetMyAttendanceSummaryUseCase>();
         services.AddScoped<IGetOrganizationAttendanceUseCase, GetOrganizationAttendanceUseCase>();
         services.AddScoped<IGetIncompleteAttendanceUseCase, GetIncompleteAttendanceUseCase>();
         services.AddScoped<ISubmitCorrectionRequestUseCase, SubmitCorrectionRequestUseCase>();

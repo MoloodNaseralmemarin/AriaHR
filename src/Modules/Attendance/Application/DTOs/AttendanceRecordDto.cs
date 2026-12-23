@@ -159,6 +159,22 @@ public class AttendanceRecordDto
     public DateTime? ApprovedAt { get; set; }
 
     /// <summary>
+    /// The effective check-in time after an approved manual correction, if any.
+    /// </summary>
+    public DateTime? EffectiveCheckInTimeUtc { get; set; }
+
+    /// <summary>
+    /// The effective check-out time after an approved manual correction, if any.
+    /// </summary>
+    public DateTime? EffectiveCheckOutTimeUtc { get; set; }
+
+    /// <summary>
+    /// Actual attendance duration of this record in seconds, preserving sub-minute precision.
+    /// Null when the record is incomplete (no check-out).
+    /// </summary>
+    public double? DurationSeconds { get; set; }
+
+    /// <summary>
     /// The creation timestamp.
     /// </summary>
     public DateTime CreatedAtUtc { get; set; }
