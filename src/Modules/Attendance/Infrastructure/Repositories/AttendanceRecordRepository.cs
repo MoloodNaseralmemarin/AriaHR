@@ -60,13 +60,13 @@ public class AttendanceRecordRepository : IAttendanceRecordRepository
 
         if (startDate.HasValue)
         {
-            var startUtc = startDate.Value.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+            var startUtc = TimezoneHelper.ConvertIranLocalDateToUtcStart(startDate.Value);
             query = query.Where(r => r.CheckInTime >= startUtc);
         }
 
         if (endDate.HasValue)
         {
-            var endUtc = endDate.Value.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+            var endUtc = TimezoneHelper.ConvertIranLocalDateToUtcEndExclusive(endDate.Value);
             query = query.Where(r => r.CheckInTime < endUtc);
         }
 
@@ -93,13 +93,13 @@ public class AttendanceRecordRepository : IAttendanceRecordRepository
 
         if (startDate.HasValue)
         {
-            var startUtc = startDate.Value.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+            var startUtc = TimezoneHelper.ConvertIranLocalDateToUtcStart(startDate.Value);
             query = query.Where(r => r.CheckInTime >= startUtc);
         }
 
         if (endDate.HasValue)
         {
-            var endUtc = endDate.Value.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+            var endUtc = TimezoneHelper.ConvertIranLocalDateToUtcEndExclusive(endDate.Value);
             query = query.Where(r => r.CheckInTime < endUtc);
         }
 
@@ -146,26 +146,6 @@ public class AttendanceRecordRepository : IAttendanceRecordRepository
     }
 
     public Task<IReadOnlyList<AttendanceRecord>> GetIncompleteByOrganizationIdAsync(
-        Guid organizationId,
-        DateOnly? startDate = null,
-        DateOnly? endDate = null,
-        Guid? employeeId = null,
-        CancellationToken cancellationToken = default)
-    {
-        return GetIncompleteCoreAsync(organizationId, startDate, endDate, employeeId, cancellationToken);
-    }
-
-    public Task<IReadOnlyList<AttendanceRecord>> GetIncompleteByOrganizationAsync(
-        Guid organizationId,
-        DateOnly? startDate = null,
-        DateOnly? endDate = null,
-        Guid? employeeId = null,
-        CancellationToken cancellationToken = default)
-    {
-        return GetIncompleteCoreAsync(organizationId, startDate, endDate, employeeId, cancellationToken);
-    }
-
-    public Task<IReadOnlyList<AttendanceRecord>> GetIncompleteAttendanceByOrganizationIdAsync(
         Guid organizationId,
         DateOnly? startDate = null,
         DateOnly? endDate = null,
