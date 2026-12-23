@@ -16,7 +16,7 @@ public sealed class AttendanceReminderNotificationPublisher : IAttendanceReminde
         _internalNotifications = internalNotifications ?? throw new ArgumentNullException(nameof(internalNotifications));
     }
 
-    public async Task PublishAsync(AttendanceReminderMessage message, CancellationToken cancellationToken = default)
+    public async Task<Guid> PublishAsync(AttendanceReminderMessage message, CancellationToken cancellationToken = default)
     {
         if (message == null)
             throw new ArgumentNullException(nameof(message));
@@ -27,7 +27,7 @@ public sealed class AttendanceReminderNotificationPublisher : IAttendanceReminde
             ? "خروج شما برای شیفت کاری امروز هنوز ثبت نشده است. لطفاً خروج خود را ثبت کنید."
             : "ورود شما برای شیفت کاری امروز هنوز ثبت نشده است. لطفاً ورود خود را ثبت کنید.";
 
-        await _internalNotifications.NotifyAsync(new InternalNotificationRequest
+        var notificationId = await _internalNotifications.NotifyAsync(new InternalNotificationRequest
         {
             Title = title,
             Message = body,
@@ -38,5 +38,7 @@ public sealed class AttendanceReminderNotificationPublisher : IAttendanceReminde
             RelatedEntityId = message.ReminderId,
             RelatedEntityType = "AttendanceReminderDispatch"
         }, cancellationToken);
+
+        return notificationId;
     }
 }

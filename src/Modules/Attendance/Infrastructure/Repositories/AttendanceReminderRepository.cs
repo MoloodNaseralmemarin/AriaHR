@@ -31,7 +31,11 @@ public class AttendanceReminderRepository : IAttendanceReminderRepository
 
     public async Task<IReadOnlyList<AttendanceReminderDispatch>> GetPendingDueAsync(DateTime nowUtc, int limit, CancellationToken cancellationToken = default)
         => await _db.AttendanceReminderDispatches
-            .Where(d => !d.IsDeleted && d.Status == Domain.Enums.ReminderStatus.Pending && d.DueAtUtc <= nowUtc)
+            .Where(d => !d.IsDeleted && d.DueAtUtc <= nowUtc &&
+                        (d.Status == Domain.Enums.ReminderStatus.Pending ||
+                         (d.Status == Domain.Enums.ReminderStatus.Processing &&
+                          d.UpdatedAtUtc.HasValue &&
+                          d.UpdatedAtUtc.Value <= nowUtc.AddMinutes(-5))))
             .OrderBy(d => d.DueAtUtc)
             .Take(limit)
             .ToListAsync(cancellationToken);
@@ -49,6 +53,15 @@ public class AttendanceReminderRepository : IAttendanceReminderRepository
 
     public bool TryClaimForDispatch(AttendanceReminderDispatch dispatch)
     {
+        if (dispatch.Status != Domain.Enums.ReminderStatus.Pending &&
+            !(dispatch.Status == Domain.Enums.ReminderStatus.Processing &&
+              dispatch.UpdatedAtUtc.HasValue &&
+              dispatch.UpdatedAtUtc.Value <= DateTime.UtcNow.AddMinutes(-5)))
+        {
+            return false;
+        }
+
+        dispatch.Status = Domain.Enums.ReminderStatus.Processing;
         dispatch.Attempts++;
         dispatch.UpdatedAtUtc = DateTime.UtcNow;
         return true;
