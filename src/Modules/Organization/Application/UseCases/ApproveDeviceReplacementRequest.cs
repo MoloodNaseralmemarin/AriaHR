@@ -74,6 +74,9 @@ public class ApproveDeviceReplacementRequest : IApproveDeviceReplacementRequestU
             throw new InvalidOperationException("شناسه دستگاه جدید با درخواست مطابقت ندارد.");
         }
 
+        // Never trust the client-supplied device id for the actual activation; use the stored request value.
+        request.NewDeviceId = replacementRequest.NewDeviceId;
+
         // Revoke old device, activate new device and mark the request Approved in one transaction.
         var approved = await _repository.ApproveAsync(
             request.RequestId,

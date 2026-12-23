@@ -61,6 +61,18 @@ public class TrustedDeviceLookupService : ITrustedDeviceLookupService
         string deviceIdentifierHash = DeviceIdentifierHasher.Hash(deviceIdentifier);
 
         var activeDevice = await _deviceRepository.GetActiveByEmployeeAsync(organizationId, employeeId, cancellationToken);
+
+        // A device that was revoked or replaced must never be silently re-registered through the
+        // attendance binding flow. Replacement requires explicit manager approval.
+        if (activeDevice == null)
+        {
+            var existingDevices = await _deviceRepository.GetByEmployeeAsync(organizationId, employeeId, cancellationToken);
+            if (existingDevices.Count > 0)
+            {
+                return Invalid("DEVICE_REVOKED", "دستگاه معتمد قبلی باطل یا جایگزین شده است. برای استفاده از دستگاه جدید، درخواست جایگزینی را ثبت و تایید مدیر مرکز را دریافت کنید.", 403);
+            }
+        }
+
         var challenge = await _challengeRepository.GetByIdAsync(challengeId, cancellationToken);
 
         if (challenge == null ||
@@ -185,6 +197,14 @@ public class TrustedDeviceLookupService : ITrustedDeviceLookupService
             }
 
             return Invalid("DEVICE_ALREADY_BOUND", DeviceAlreadyBoundMessage, 403);
+        }
+
+        // Never create a second active binding when a (revoked/replaced) device already exists for
+        // this employee. The new device must be activated through the manager-approved replacement flow.
+        var priorDevices = await _deviceRepository.GetByEmployeeAsync(organizationId, employeeId, cancellationToken);
+        if (priorDevices.Count > 0)
+        {
+            return Invalid("DEVICE_REVOKED", "دستگاه معتمد قبلی باطل یا جایگزین شده است. برای استفاده از دستگاه جدید، درخواست جایگزینی را ثبت و تایید مدیر مرکز را دریافت کنید.", 403);
         }
 
         DateTime nowUtc = DateTime.UtcNow;

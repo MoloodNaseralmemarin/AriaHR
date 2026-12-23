@@ -59,9 +59,9 @@ public class CancelDeviceReplacementRequest : ICancelDeviceReplacementRequestUse
         else
         {
             // Employee can only cancel their own request.
-            // The claim holds the user id, so map it to the employee id first.
+            // Resolve identity from the authenticated user, never from a client-supplied id.
             var employeeDetails = await _employeeLookupService.GetEmployeeDetailsByUserIdAsync(
-                cancellingUserId,
+                _currentUserService.UserId,
                 cancellationToken);
 
             isAuthorized = employeeDetails.HasValue && request.EmployeeId == employeeDetails.Value.EmployeeId;
