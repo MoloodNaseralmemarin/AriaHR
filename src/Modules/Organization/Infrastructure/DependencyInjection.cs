@@ -76,6 +76,7 @@ public static class DependencyInjection
         services.AddScoped<IEmployeeReportingReadService, EmployeeReportingReadService>();
         services.AddScoped<IOrganizationLookupService, OrganizationLookupService>();
         services.AddScoped<IWorkLocationLookupService, WorkLocationLookupService>();
+        services.AddScoped<IPendingDeviceReplacementLookupService, PendingDeviceReplacementLookupService>();
         services.AddScoped<ITrustedDeviceRepository, TrustedDeviceRepository>();
         services.AddScoped<IDeviceReplacementRequestRepository>(sp =>
             new DeviceReplacementRequestRepository(

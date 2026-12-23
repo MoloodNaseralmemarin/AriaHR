@@ -7,10 +7,14 @@ namespace AriaHR.Modules.Identity.Infrastructure.Services;
 public sealed class TrustedDeviceStatusService : ITrustedDeviceStatusService
 {
     private readonly ITrustedDeviceRepository _deviceRepository;
+    private readonly IPendingDeviceReplacementLookupService? _pendingReplacementLookup;
 
-    public TrustedDeviceStatusService(ITrustedDeviceRepository deviceRepository)
+    public TrustedDeviceStatusService(
+        ITrustedDeviceRepository deviceRepository,
+        IPendingDeviceReplacementLookupService? pendingReplacementLookup = null)
     {
         _deviceRepository = deviceRepository ?? throw new ArgumentNullException(nameof(deviceRepository));
+        _pendingReplacementLookup = pendingReplacementLookup;
     }
 
     public async Task<TrustedDeviceStatus> GetStatusAsync(
@@ -22,6 +26,9 @@ public sealed class TrustedDeviceStatusService : ITrustedDeviceStatusService
         var active = await _deviceRepository.GetActiveByEmployeeAsync(organizationId, employeeId, cancellationToken);
         if (active != null)
         {
+            bool hasPendingReplacement = _pendingReplacementLookup != null &&
+                await _pendingReplacementLookup.HasPendingReplacementAsync(organizationId, employeeId, cancellationToken);
+
             return new TrustedDeviceStatus(
                 DeviceId: active.Id,
                 DeviceName: active.DeviceName,
@@ -31,9 +38,11 @@ public sealed class TrustedDeviceStatusService : ITrustedDeviceStatusService
                 IsAttendanceAllowed: true,
                 RegistrationDateUtc: active.CreatedAtUtc,
                 ApprovalDateUtc: active.ActivatedAtUtc ?? active.CreatedAtUtc,
-                PendingRequestStatus: null,
+                PendingRequestStatus: hasPendingReplacement ? "Pending" : null,
                 RejectionReason: null,
-                StatusMessage: "دستگاه جاری تأیید شده است.");
+                StatusMessage: hasPendingReplacement
+                    ? "دستگاه جاری تأیید شده است و درخواست تغییر دستگاه در انتظار تأیید مدیر مرکز است."
+                    : "دستگاه جاری تأیید شده است.");
         }
 
         var devices = await _deviceRepository.GetByEmployeeAsync(organizationId, employeeId, cancellationToken);
@@ -56,15 +65,13 @@ public sealed class TrustedDeviceStatusService : ITrustedDeviceStatusService
             _ => "Unknown"
         };
 
-        bool allowed = string.Equals(status, "Approved", StringComparison.Ordinal);
-
         return new TrustedDeviceStatus(
             DeviceId: latest.Id,
             DeviceName: latest.DeviceName,
             DeviceType: latest.Platform,
             IsCurrentDeviceTrusted: false,
             ApprovalStatus: status,
-            IsAttendanceAllowed: allowed,
+            IsAttendanceAllowed: false,
             RegistrationDateUtc: latest.CreatedAtUtc,
             ApprovalDateUtc: latest.ActivatedAtUtc,
             PendingRequestStatus: status == "Pending" ? "Pending" : null,
