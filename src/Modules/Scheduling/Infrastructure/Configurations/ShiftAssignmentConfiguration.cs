@@ -12,5 +12,14 @@ public sealed class ShiftAssignmentConfiguration : IEntityTypeConfiguration<Shif
 
         builder.Property(x => x.Status)
             .IsRequired();
+
+        builder.HasIndex(x => new { x.EmployeeId, x.Date })
+            .IsUnique()
+            .HasFilter("[IsDeleted] = 0")
+            .HasDatabaseName("IX_ShiftAssignments_EmployeeId_Date");
+
+        builder.HasIndex(x => new { x.OrganizationId, x.Date })
+            .HasFilter("[IsDeleted] = 0")
+            .HasDatabaseName("IX_ShiftAssignments_OrganizationId_Date");
     }
 }

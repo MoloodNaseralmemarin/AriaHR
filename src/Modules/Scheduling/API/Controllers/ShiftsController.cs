@@ -1,7 +1,9 @@
 using AriaHR.Modules.Scheduling.Application.DTOs;
+using AriaHR.Modules.Scheduling.Application.Exceptions;
 using AriaHR.Modules.Scheduling.Application.UseCases.ActivateShift;
 using AriaHR.Modules.Scheduling.Application.UseCases.DeactivateShift;
 using AriaHR.Modules.Scheduling.Application.UseCases.DefineShift;
+using AriaHR.Modules.Scheduling.Application.UseCases.DeleteShift;
 using AriaHR.Modules.Scheduling.Application.UseCases.GetActiveShifts;
 using AriaHR.Modules.Scheduling.Application.UseCases.GetShiftById;
 using AriaHR.Modules.Scheduling.Application.UseCases.UpdateShift;
@@ -23,6 +25,7 @@ public class ShiftsController : ControllerBase
     private readonly IUpdateShiftUseCase _updateShiftUseCase;
     private readonly IActivateShiftUseCase _activateShiftUseCase;
     private readonly IDeactivateShiftUseCase _deactivateShiftUseCase;
+    private readonly IDeleteShiftUseCase _deleteShiftUseCase;
     private readonly ICurrentUserService _currentUserService;
 
     public ShiftsController(
@@ -32,6 +35,7 @@ public class ShiftsController : ControllerBase
         IUpdateShiftUseCase updateShiftUseCase,
         IActivateShiftUseCase activateShiftUseCase,
         IDeactivateShiftUseCase deactivateShiftUseCase,
+        IDeleteShiftUseCase deleteShiftUseCase,
         ICurrentUserService currentUserService)
     {
         _defineShiftUseCase = defineShiftUseCase ?? throw new ArgumentNullException(nameof(defineShiftUseCase));
@@ -40,10 +44,15 @@ public class ShiftsController : ControllerBase
         _updateShiftUseCase = updateShiftUseCase ?? throw new ArgumentNullException(nameof(updateShiftUseCase));
         _activateShiftUseCase = activateShiftUseCase ?? throw new ArgumentNullException(nameof(activateShiftUseCase));
         _deactivateShiftUseCase = deactivateShiftUseCase ?? throw new ArgumentNullException(nameof(deactivateShiftUseCase));
+        _deleteShiftUseCase = deleteShiftUseCase ?? throw new ArgumentNullException(nameof(deleteShiftUseCase));
         _currentUserService = currentUserService ?? throw new ArgumentNullException(nameof(currentUserService));
     }
 
     [HttpPost]
+    [ProducesResponseType(typeof(ShiftDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> DefineShift(
         [FromBody] DefineShiftRequest request,
         CancellationToken cancellationToken)
@@ -56,6 +65,12 @@ public class ShiftsController : ControllerBase
                 Title = "ورودی نامعتبر",
                 Detail = "درخواست ارسال شده معتبر نمی‌باشد."
             });
+        }
+
+        Guid userId = _currentUserService.UserId;
+        if (userId == Guid.Empty)
+        {
+            return Unauthorized();
         }
 
         if (!_currentUserService.IsInRole("SystemAdmin"))
@@ -85,7 +100,7 @@ public class ShiftsController : ControllerBase
 
         try
         {
-            var result = await _defineShiftUseCase.ExecuteAsync(request, orgId, cancellationToken);
+            var result = await _defineShiftUseCase.ExecuteAsync(request, orgId, userId, cancellationToken);
             return StatusCode(StatusCodes.Status201Created, result);
         }
         catch (ArgumentException ex)
@@ -109,6 +124,10 @@ public class ShiftsController : ControllerBase
     }
 
     [HttpGet]
+    [ProducesResponseType(typeof(IEnumerable<ShiftDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> GetActiveShifts(
         [FromQuery] Guid? organizationId,
         CancellationToken cancellationToken)
@@ -143,6 +162,10 @@ public class ShiftsController : ControllerBase
     }
 
     [HttpGet("{id:guid}")]
+    [ProducesResponseType(typeof(ShiftDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetShiftById(Guid id, CancellationToken cancellationToken)
     {
         if (!_currentUserService.IsInRole("SystemAdmin"))
@@ -170,6 +193,12 @@ public class ShiftsController : ControllerBase
     }
 
     [HttpPut("{id:guid}")]
+    [ProducesResponseType(typeof(ShiftDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> UpdateShift(Guid id, [FromBody] UpdateShiftRequest request, CancellationToken cancellationToken)
     {
         if (request == null)
@@ -180,6 +209,12 @@ public class ShiftsController : ControllerBase
                 Title = "ورودی نامعتبر",
                 Detail = "درخواست ارسال شده معتبر نمی‌باشد."
             });
+        }
+
+        Guid userId = _currentUserService.UserId;
+        if (userId == Guid.Empty)
+        {
+            return Unauthorized();
         }
 
         if (!_currentUserService.IsInRole("SystemAdmin"))
@@ -209,7 +244,7 @@ public class ShiftsController : ControllerBase
 
         try
         {
-            var result = await _updateShiftUseCase.ExecuteAsync(id, request, orgId, cancellationToken);
+            var result = await _updateShiftUseCase.ExecuteAsync(id, request, orgId, userId, cancellationToken);
             return Ok(result);
         }
         catch (ArgumentException ex)
@@ -239,6 +274,15 @@ public class ShiftsController : ControllerBase
                 Detail = ex.Message
             });
         }
+        catch (ShiftConcurrencyException ex)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = "تعارض هم‌زمانی",
+                Detail = ex.Message
+            });
+        }
         catch (UnauthorizedAccessException)
         {
             return Forbid();
@@ -246,8 +290,20 @@ public class ShiftsController : ControllerBase
     }
 
     [HttpPatch("{id:guid}/activate")]
+    [ProducesResponseType(typeof(ShiftDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> ActivateShift(Guid id, CancellationToken cancellationToken)
     {
+        Guid userId = _currentUserService.UserId;
+        if (userId == Guid.Empty)
+        {
+            return Unauthorized();
+        }
+
         if (!_currentUserService.IsInRole("SystemAdmin"))
         {
             var userOrgId = _currentUserService.OrganizationId;
@@ -258,7 +314,15 @@ public class ShiftsController : ControllerBase
         }
 
         Guid orgId = _currentUserService.ResolveOrganizationId(null);
-        Guid userId = _currentUserService.UserId;
+        if (orgId == Guid.Empty)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "سازمان مشخص نشده است",
+                Detail = "شناسه سازمان معتبر در توکن یا درخواست یافت نشد."
+            });
+        }
 
         try
         {
@@ -283,6 +347,15 @@ public class ShiftsController : ControllerBase
                 Detail = ex.Message
             });
         }
+        catch (ShiftConcurrencyException ex)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = "تعارض هم‌زمانی",
+                Detail = ex.Message
+            });
+        }
         catch (UnauthorizedAccessException)
         {
             return Forbid();
@@ -290,6 +363,12 @@ public class ShiftsController : ControllerBase
     }
 
     [HttpPatch("{id:guid}/deactivate")]
+    [ProducesResponseType(typeof(ShiftDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> DeactivateShift(Guid id, [FromBody] DeactivateShiftRequest? request, CancellationToken cancellationToken)
     {
         if (request == null || string.IsNullOrWhiteSpace(request.Reason))
@@ -302,6 +381,12 @@ public class ShiftsController : ControllerBase
             });
         }
 
+        Guid userId = _currentUserService.UserId;
+        if (userId == Guid.Empty)
+        {
+            return Unauthorized();
+        }
+
         if (!_currentUserService.IsInRole("SystemAdmin"))
         {
             var userOrgId = _currentUserService.OrganizationId;
@@ -312,7 +397,15 @@ public class ShiftsController : ControllerBase
         }
 
         Guid orgId = _currentUserService.ResolveOrganizationId(null);
-        Guid userId = _currentUserService.UserId;
+        if (orgId == Guid.Empty)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "سازمان مشخص نشده است",
+                Detail = "شناسه سازمان معتبر در توکن یا درخواست یافت نشد."
+            });
+        }
 
         try
         {
@@ -334,6 +427,97 @@ public class ShiftsController : ControllerBase
             {
                 Status = StatusCodes.Status404NotFound,
                 Title = "یافت نشد",
+                Detail = ex.Message
+            });
+        }
+        catch (ShiftConcurrencyException ex)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = "تعارض هم‌زمانی",
+                Detail = ex.Message
+            });
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Forbid();
+        }
+    }
+
+    [HttpDelete("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> DeleteShift(Guid id, CancellationToken cancellationToken)
+    {
+        Guid userId = _currentUserService.UserId;
+        if (userId == Guid.Empty)
+        {
+            return Unauthorized();
+        }
+
+        if (!_currentUserService.IsInRole("SystemAdmin"))
+        {
+            var userOrgId = _currentUserService.OrganizationId;
+            if (!userOrgId.HasValue || userOrgId.Value == Guid.Empty)
+            {
+                return Forbid();
+            }
+        }
+
+        Guid orgId = _currentUserService.ResolveOrganizationId(null);
+        if (orgId == Guid.Empty)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "سازمان مشخص نشده است",
+                Detail = "شناسه سازمان معتبر در توکن یا درخواست یافت نشد."
+            });
+        }
+
+        try
+        {
+            await _deleteShiftUseCase.ExecuteAsync(id, userId, orgId, cancellationToken);
+            return NoContent();
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "ورودی نامعتبر",
+                Detail = ex.Message
+            });
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new ProblemDetails
+            {
+                Status = StatusCodes.Status404NotFound,
+                Title = "یافت نشد",
+                Detail = ex.Message
+            });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = "خطای کسب و کار",
+                Detail = ex.Message
+            });
+        }
+        catch (ShiftConcurrencyException ex)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Status = StatusCodes.Status409Conflict,
+                Title = "تعارض هم‌زمانی",
                 Detail = ex.Message
             });
         }

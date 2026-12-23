@@ -7,5 +7,6 @@ public interface IDefineShiftUseCase
     Task<ShiftDto> ExecuteAsync(
         DefineShiftRequest request,
         Guid targetOrganizationId,
+        Guid? createdByUserId = null,
         CancellationToken cancellationToken = default);
 }

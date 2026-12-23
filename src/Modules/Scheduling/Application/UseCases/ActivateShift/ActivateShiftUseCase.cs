@@ -1,16 +1,21 @@
 using AriaHR.Modules.Scheduling.Application.DTOs;
+using AriaHR.Modules.Scheduling.Application.Mappings;
 using AriaHR.Modules.Scheduling.Application.Repositories;
-using AriaHR.Modules.Scheduling.Domain.Entities;
+using Microsoft.Extensions.Logging;
 
 namespace AriaHR.Modules.Scheduling.Application.UseCases.ActivateShift;
 
 public class ActivateShiftUseCase : IActivateShiftUseCase
 {
     private readonly IShiftRepository _shiftRepository;
+    private readonly ILogger<ActivateShiftUseCase>? _logger;
 
-    public ActivateShiftUseCase(IShiftRepository shiftRepository)
+    public ActivateShiftUseCase(
+        IShiftRepository shiftRepository,
+        ILogger<ActivateShiftUseCase>? logger = null)
     {
         _shiftRepository = shiftRepository ?? throw new ArgumentNullException(nameof(shiftRepository));
+        _logger = logger;
     }
 
     public async Task<ShiftDto> ExecuteAsync(
@@ -21,12 +26,12 @@ public class ActivateShiftUseCase : IActivateShiftUseCase
     {
         if (id == Guid.Empty)
         {
-            throw new ArgumentException("شناسه شیفت الزامی است.", nameof(id));
+            throw new ArgumentException("شناسه شیفت الزامی است.");
         }
 
         if (targetOrganizationId == Guid.Empty)
         {
-            throw new ArgumentException("شناسه سازمان الزامی است.", nameof(targetOrganizationId));
+            throw new ArgumentException("شناسه سازمان الزامی است.");
         }
 
         var shift = await _shiftRepository.GetByIdAsync(id, cancellationToken);
@@ -43,17 +48,14 @@ public class ActivateShiftUseCase : IActivateShiftUseCase
 
             await _shiftRepository.UpdateAsync(shift, cancellationToken);
             await _shiftRepository.SaveChangesAsync(cancellationToken);
+
+            _logger?.LogInformation(
+                "Shift activated: ShiftId={ShiftId} OrganizationId={OrganizationId} ActivatedByUserId={ActivatedByUserId}",
+                shift.Id,
+                shift.OrganizationId,
+                userId);
         }
 
-        return new ShiftDto(
-            shift.Id,
-            shift.OrganizationId,
-            shift.Name,
-            shift.StartTime,
-            shift.EndTime,
-            shift.IsActive,
-            shift.DeactivationReason,
-            shift.DeactivatedAtUtc,
-            shift.DeactivatedByUserId);
+        return shift.ToDto();
     }
 }
