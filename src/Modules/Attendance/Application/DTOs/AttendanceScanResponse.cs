@@ -36,6 +36,13 @@ public class AttendanceScanData
 
     public DateTime? RegisteredAtUtc { get; set; }
     public string? AttendanceStatus { get; set; }
+
+    /// <summary>
+    /// Actual attendance duration in seconds once the record is complete, preserving sub-minute precision.
+    /// Null on check-in and on incomplete records.
+    /// </summary>
+    public double? DurationSeconds { get; set; }
+
     public bool? IsLate { get; set; }
     public bool? IsEarlyDeparture { get; set; }
     public string? ShiftName { get; set; }

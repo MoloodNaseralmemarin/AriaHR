@@ -264,6 +264,9 @@ public class CheckInUseCase : ICheckInUseCase
             Notes = r.Notes,
             ApprovedBy = r.ApprovedBy,
             ApprovedAt = r.ApprovedAt,
+            EffectiveCheckInTimeUtc = r.EffectiveCheckInTimeUtc,
+            EffectiveCheckOutTimeUtc = r.EffectiveCheckOutTimeUtc,
+            DurationSeconds = AttendanceDurationCalculator.Calculate(r)?.TotalSeconds,
             CreatedAtUtc = r.CreatedAtUtc
         };
     }
