@@ -43,6 +43,10 @@ namespace AriaHR.Modules.Identity.Infrastructure.Migrations
                     b.Property<Guid?>("DeletedByUserId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("DeviceIdentifierHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<DateTime>("ExpiresAtUtc")
                         .HasColumnType("datetime2");
 
@@ -62,7 +66,23 @@ namespace AriaHR.Modules.Identity.Infrastructure.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)");
 
-                    b.Property<Guid>("TrustedDeviceId")
+                    b.Property<string>("RegistrationDeviceName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("RegistrationKeyAlgorithm")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("RegistrationPlatform")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("RegistrationPublicKey")
+                        .HasMaxLength(2048)
+                        .HasColumnType("nvarchar(2048)");
+
+                    b.Property<Guid?>("TrustedDeviceId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTime?>("UpdatedAtUtc")
@@ -75,6 +95,9 @@ namespace AriaHR.Modules.Identity.Infrastructure.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("DeviceIdentifierHash")
+                        .HasFilter("[DeviceIdentifierHash] IS NOT NULL");
 
                     b.HasIndex("ExpiresAtUtc")
                         .HasFilter("[ConsumedAtUtc] IS NULL");
@@ -302,6 +325,10 @@ namespace AriaHR.Modules.Identity.Infrastructure.Migrations
                     b.Property<Guid?>("DeletedByUserId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("DeviceIdentifierHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
                     b.Property<string>("DeviceName")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
@@ -386,6 +413,10 @@ namespace AriaHR.Modules.Identity.Infrastructure.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("DeviceIdentifierHash")
+                        .IsUnique()
+                        .HasFilter("[DeviceIdentifierHash] IS NOT NULL AND [Status] = 'Active' AND [IsDeleted] = 0");
 
                     b.HasIndex("PublicKeyThumbprint")
                         .IsUnique()
@@ -591,8 +622,7 @@ namespace AriaHR.Modules.Identity.Infrastructure.Migrations
                     b.HasOne("AriaHR.Modules.Identity.Domain.Entities.TrustedDevice", "TrustedDevice")
                         .WithMany()
                         .HasForeignKey("TrustedDeviceId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("TrustedDevice");
                 });
