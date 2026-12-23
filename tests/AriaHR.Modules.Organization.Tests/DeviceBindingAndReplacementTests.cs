@@ -77,22 +77,17 @@ public class DeviceBindingAndReplacementTests
     }
 
     [Fact]
-    public async Task ReplaceDevice_RevokesOldAndActivatesNew_KeepsHistory()
+    public async Task ReplaceDevice_RequiresManagerApproval_DoesNotSilentlyReplace()
     {
         using var context = CreateContext();
         var service = new TrustedDeviceService(new TrustedDeviceRepository(context));
         var employeeId = Guid.NewGuid();
         await service.RegisterDeviceAsync(employeeId, "device-A");
 
-        await service.ReplaceDeviceAsync(employeeId, "device-B");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ReplaceDeviceAsync(employeeId, "device-B"));
 
-        Assert.False(await service.ValidateDeviceAsync(employeeId, "device-A"));
-        Assert.True(await service.ValidateDeviceAsync(employeeId, "device-B"));
-
-        var all = await context.TrustedDevices.Where(x => x.EmployeeId == employeeId).ToListAsync();
-        Assert.Equal(2, all.Count);
-        Assert.NotNull(all.Single(x => x.DeviceId == "device-A").RevokedAtUtc);
-        Assert.Null(all.Single(x => x.DeviceId == "device-B").RevokedAtUtc);
+        Assert.True(await service.ValidateDeviceAsync(employeeId, "device-A"));
+        Assert.False(await service.ValidateDeviceAsync(employeeId, "device-B"));
     }
 
     [Fact]

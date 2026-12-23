@@ -67,13 +67,9 @@ public class TrustedDeviceService : ITrustedDeviceService
 
     public async Task<TrustedDevice> ReplaceDeviceAsync(Guid employeeId, string newDeviceId, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(newDeviceId))
-        {
-            throw new ArgumentException("شناسه دستگاه جدید الزامی است.", nameof(newDeviceId));
-        }
-
-        var entity = await _deviceRepository.ReplaceActiveDeviceAsync(employeeId, newDeviceId, cancellationToken);
-        return Map(entity);
+        // Device replacement is never performed directly. It requires an employee request and
+        // explicit manager approval through the device replacement request workflow.
+        throw new InvalidOperationException("تغییر دستگاه مستقیماً مجاز نیست. درخواست جایگزینی دستگاه ثبت و توسط مدیر مرکز تایید شود.");
     }
 
     public async Task<bool> ValidateDeviceAsync(Guid employeeId, string deviceId, CancellationToken cancellationToken = default)
