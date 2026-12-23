@@ -32,6 +32,11 @@ public class GetOrganizationAttendanceUseCase : IGetOrganizationAttendanceUseCas
             throw new UnauthorizedAccessException("دسترسی غیرمجاز. فقط مدیران مرکز و مدیران سیستم مجاز به دریافت گزارش ترددهای سازمان هستند.");
         }
 
+        if (startDate.HasValue && endDate.HasValue && startDate.Value > endDate.Value)
+        {
+            throw new ArgumentException("تاریخ شروع نمی‌تواند بعد از تاریخ پایان باشد.");
+        }
+
         Guid targetOrgId;
 
         if (_currentUserService.IsInRole("CenterManager"))
