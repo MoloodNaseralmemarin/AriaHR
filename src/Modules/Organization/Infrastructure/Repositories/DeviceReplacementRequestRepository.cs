@@ -1,3 +1,6 @@
+using AriaHR.Modules.Identity.Domain.Entities;
+using AriaHR.Modules.Identity.Infrastructure.Persistence;
+using AriaHR.Modules.Identity.Infrastructure.Services;
 using AriaHR.Modules.Organization.Application.Repositories;
 using AriaHR.Modules.Organization.Domain.Entities;
 using AriaHR.Modules.Organization.Infrastructure.Persistence;
@@ -11,10 +14,17 @@ namespace AriaHR.Modules.Organization.Infrastructure.Repositories;
 public class DeviceReplacementRequestRepository : IDeviceReplacementRequestRepository
 {
     private readonly OrganizationDbContext _dbContext;
+    private readonly IdentityDbContext? _identityDbContext;
 
     public DeviceReplacementRequestRepository(OrganizationDbContext dbContext)
+        : this(dbContext, null)
+    {
+    }
+
+    public DeviceReplacementRequestRepository(OrganizationDbContext dbContext, IdentityDbContext? identityDbContext)
     {
         _dbContext = dbContext ?? throw new ArgumentNullException(nameof(dbContext));
+        _identityDbContext = identityDbContext;
     }
 
     public async Task<DeviceReplacementRequest?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
@@ -71,6 +81,12 @@ public class DeviceReplacementRequestRepository : IDeviceReplacementRequestRepos
             ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
             : null;
 
+        Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction? identityTransaction = null;
+        if (_identityDbContext != null && _identityDbContext.Database.IsRelational())
+        {
+            identityTransaction = await _identityDbContext.Database.BeginTransactionAsync(cancellationToken);
+        }
+
         try
         {
             var request = await _dbContext.DeviceReplacementRequests
@@ -88,7 +104,7 @@ public class DeviceReplacementRequestRepository : IDeviceReplacementRequestRepos
 
             var nowUtc = DateTime.UtcNow;
 
-            // Revoke the old active trusted device (history row stays in the table).
+            // Revoke the old active trusted device in Organization module (history row stays).
             var activeDevice = await _dbContext.TrustedDevices
                 .FirstOrDefaultAsync(x => x.EmployeeId == request.EmployeeId && x.RevokedAtUtc == null, cancellationToken);
 
@@ -99,8 +115,8 @@ public class DeviceReplacementRequestRepository : IDeviceReplacementRequestRepos
 
             activeDevice.RevokedAtUtc = nowUtc;
 
-            // Activate the new trusted device.
-            var newDevice = new TrustedDevice
+            // Activate the new trusted device in Organization module.
+            var newDevice = new AriaHR.Modules.Organization.Domain.Entities.TrustedDevice
             {
                 Id = Guid.NewGuid(),
                 EmployeeId = request.EmployeeId,
@@ -110,6 +126,88 @@ public class DeviceReplacementRequestRepository : IDeviceReplacementRequestRepos
 
             await _dbContext.TrustedDevices.AddAsync(newDevice, cancellationToken);
 
+            // Update the authoritative Identity trusted device (cryptographic) when available.
+            if (_identityDbContext != null)
+            {
+                var identityActive = await _identityDbContext.TrustedDevices
+                    .FirstOrDefaultAsync(x => !x.IsDeleted && x.EmployeeId == request.EmployeeId && x.Status == "Active", cancellationToken);
+
+                Guid identityUserId = identityActive?.UserId ?? Guid.Empty;
+
+                if (identityActive != null)
+                {
+                    identityActive.Status = "Replaced";
+                    identityActive.RevokedAtUtc = nowUtc;
+                    identityActive.RevokedByUserId = managerId;
+                    identityActive.RevocationReason = "Replaced by approved device replacement request";
+                    identityActive.ReplacedAtUtc = nowUtc;
+                    identityActive.ReplacedByUserId = managerId;
+                    identityActive.ReplacementReason = request.ReplacementReason;
+                    identityActive.UpdatedAtUtc = nowUtc;
+                    identityActive.UpdatedByUserId = managerId;
+                    _identityDbContext.TrustedDevices.Update(identityActive);
+                }
+
+                string platformValue = string.IsNullOrWhiteSpace(request.NewDevicePlatform)
+                    ? "unknown"
+                    : request.NewDevicePlatform.Trim();
+                if (platformValue.Length > 20) platformValue = platformValue[..20];
+
+                string? publicKey = request.NewDevicePublicKey;
+                string keyAlgorithm = string.IsNullOrWhiteSpace(request.NewDeviceKeyAlgorithm) ? "RS256" : request.NewDeviceKeyAlgorithm.Trim().ToUpperInvariant();
+                string thumbprint = string.IsNullOrWhiteSpace(request.NewDevicePublicKeyThumbprint)
+                    ? (string.IsNullOrWhiteSpace(publicKey) ? string.Empty : new DeviceSignatureVerifier().ComputeThumbprint(publicKey))
+                    : request.NewDevicePublicKeyThumbprint!;
+
+                if (!string.IsNullOrWhiteSpace(publicKey) && !string.IsNullOrWhiteSpace(keyAlgorithm))
+                {
+                    var verifier = new DeviceSignatureVerifier();
+                    if (!verifier.IsValidPublicKey(publicKey, keyAlgorithm))
+                    {
+                        throw new InvalidOperationException("کلید عمومی یا الگوریتم دستگاه جدید نامعتبر است.");
+                    }
+                }
+
+                var identityDevice = new AriaHR.Modules.Identity.Domain.Entities.TrustedDevice
+                {
+                    Id = Guid.NewGuid(),
+                    OrganizationId = request.OrganizationId,
+                    EmployeeId = request.EmployeeId,
+                    UserId = identityUserId,
+                    Platform = platformValue,
+                    DeviceName = request.NewDeviceName,
+                    PublicKey = publicKey ?? string.Empty,
+                    KeyAlgorithm = keyAlgorithm,
+                    PublicKeyThumbprint = thumbprint,
+                    DeviceIdentifierHash = request.NewDeviceIdentifierHash,
+                    Status = "Active",
+                    ActivatedAtUtc = nowUtc,
+                    ActivatedByUserId = managerId,
+                    CreatedAtUtc = nowUtc,
+                    CreatedByUserId = managerId
+                };
+
+                await _identityDbContext.TrustedDevices.AddAsync(identityDevice, cancellationToken);
+
+                // Preserve device history in Identity module.
+                var history = new AriaHR.Modules.Identity.Domain.Entities.TrustedDeviceHistory
+                {
+                    Id = Guid.NewGuid(),
+                    TrustedDeviceId = identityDevice.Id,
+                    TrustedDevice = identityDevice,
+                    OrganizationId = request.OrganizationId,
+                    EmployeeId = request.EmployeeId,
+                    EventType = "Replaced",
+                    FromStatus = identityActive == null ? null : "Active",
+                    ToStatus = "Active",
+                    ActorRole = "CenterManager",
+                    Reason = request.ReplacementReason,
+                    CreatedAtUtc = nowUtc,
+                    CreatedByUserId = managerId
+                };
+                await _identityDbContext.TrustedDeviceHistories.AddAsync(history, cancellationToken);
+            }
+
             // Mark the request as Approved.
             request.Status = DeviceReplacementRequest.DeviceReplacementRequestStatus.Approved;
             request.NewDeviceId = newDeviceId;
@@ -118,9 +216,19 @@ public class DeviceReplacementRequestRepository : IDeviceReplacementRequestRepos
 
             await _dbContext.SaveChangesAsync(cancellationToken);
 
+            if (_identityDbContext != null)
+            {
+                await _identityDbContext.SaveChangesAsync(cancellationToken);
+            }
+
             if (transaction != null)
             {
                 await transaction.CommitAsync(cancellationToken);
+            }
+
+            if (identityTransaction != null)
+            {
+                await identityTransaction.CommitAsync(cancellationToken);
             }
 
             return request;
@@ -132,7 +240,19 @@ public class DeviceReplacementRequestRepository : IDeviceReplacementRequestRepos
                 await transaction.RollbackAsync(cancellationToken);
             }
 
+            if (identityTransaction != null)
+            {
+                await identityTransaction.RollbackAsync(cancellationToken);
+            }
+
             throw;
+        }
+        finally
+        {
+            if (identityTransaction != null)
+            {
+                await identityTransaction.DisposeAsync();
+            }
         }
     }
 }

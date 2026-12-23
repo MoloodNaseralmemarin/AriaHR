@@ -100,7 +100,7 @@ public class TrustedDeviceLookupService : ITrustedDeviceLookupService
 
             if (!_signatureVerifier.Verify(activeDevice.PublicKey, activeDevice.KeyAlgorithm, signedPayload, signature))
             {
-                return Invalid("SIGNATURE_INVALID", SignatureInvalidMessage, 403);
+                return Invalid("DEVICE_SIGNATURE_INVALID", SignatureInvalidMessage, 403);
             }
 
             if (!await _challengeRepository.ConsumeAsync(challengeId, nowUtc, cancellationToken))
@@ -130,7 +130,7 @@ public class TrustedDeviceLookupService : ITrustedDeviceLookupService
                 signedPayload,
                 signature))
         {
-            return Invalid("SIGNATURE_INVALID", SignatureInvalidMessage, 403);
+            return Invalid("DEVICE_SIGNATURE_INVALID", SignatureInvalidMessage, 403);
         }
 
         if (!await _challengeRepository.ConsumeAsync(challengeId, nowUtc, cancellationToken))
