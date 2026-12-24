@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - fix/incentive-leave-quota-reservation
+      - fix/production-readiness-warnings
   pull_request:
     branches:
       - main
@@ -26,3 +27,7 @@ jobs:
         run: dotnet restore tests/AriaHR.Modules.Requests.Tests/AriaHR.Modules.Requests.Tests.csproj
       - name: Build and test Requests module
         run: dotnet test tests/AriaHR.Modules.Requests.Tests/AriaHR.Modules.Requests.Tests.csproj --configuration Release --no-restore
+      - name: Restore Organization test project
+        run: dotnet restore tests/AriaHR.Modules.Organization.Tests/AriaHR.Modules.Organization.Tests.csproj
+      - name: Build and test Organization module
+        run: dotnet test tests/AriaHR.Modules.Organization.Tests/AriaHR.Modules.Organization.Tests.csproj --configuration Release --no-restore
