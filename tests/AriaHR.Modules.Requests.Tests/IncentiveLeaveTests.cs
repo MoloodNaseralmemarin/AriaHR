@@ -159,6 +159,85 @@ public class IncentiveLeaveTests
     }
 
     [Fact]
+    public async Task PendingFullDayRequests_ReserveQuotaAndPreventOverAllocation()
+    {
+        using var db = CreateDbContext();
+        var entitlementRepository = new IncentiveLeaveEntitlementRepository(db);
+        var usageRepository = new IncentiveLeaveUsageRepository(db);
+        var employeeId = Guid.NewGuid();
+        var organizationId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var entitlement = await SeedEntitlement(
+            db,
+            organizationId,
+            employeeId,
+            unit: IncentiveLeaveUnit.Days,
+            allocated: 1m);
+        var useCase = new CreateIncentiveLeaveUsageUseCase(
+            entitlementRepository,
+            usageRepository,
+            new MockEmployeeLookupService(employeeId, organizationId));
+
+        var first = await useCase.ExecuteAsync(new CreateIncentiveLeaveUsageRequest
+        {
+            EntitlementId = entitlement.Id,
+            UsageType = IncentiveLeaveUsageType.FullDayAbsence,
+            Amount = 0.75m,
+            Date = new DateOnly(2026, 12, 10),
+            IdempotencyKey = "pending-1"
+        }, userId);
+
+        Assert.Equal(RequestStatus.Pending, first.Status);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            useCase.ExecuteAsync(new CreateIncentiveLeaveUsageRequest
+            {
+                EntitlementId = entitlement.Id,
+                UsageType = IncentiveLeaveUsageType.FullDayAbsence,
+                Amount = 0.5m,
+                Date = new DateOnly(2026, 12, 11),
+                IdempotencyKey = "pending-2"
+            }, userId));
+    }
+
+    [Fact]
+    public async Task IdempotencyKey_CannotBeReusedWithDifferentPayload()
+    {
+        using var db = CreateDbContext();
+        var entitlementRepository = new IncentiveLeaveEntitlementRepository(db);
+        var usageRepository = new IncentiveLeaveUsageRepository(db);
+        var employeeId = Guid.NewGuid();
+        var organizationId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var entitlement = await SeedEntitlement(db, organizationId, employeeId, allocated: 10m);
+        var useCase = new CreateIncentiveLeaveUsageUseCase(
+            entitlementRepository,
+            usageRepository,
+            new MockEmployeeLookupService(employeeId, organizationId));
+
+        var request = new CreateIncentiveLeaveUsageRequest
+        {
+            EntitlementId = entitlement.Id,
+            UsageType = IncentiveLeaveUsageType.LateArrival,
+            Amount = 2m,
+            Date = new DateOnly(2026, 12, 10),
+            IdempotencyKey = "same-key"
+        };
+
+        await useCase.ExecuteAsync(request, userId);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            useCase.ExecuteAsync(new CreateIncentiveLeaveUsageRequest
+            {
+                EntitlementId = entitlement.Id,
+                UsageType = IncentiveLeaveUsageType.LateArrival,
+                Amount = 3m,
+                Date = request.Date,
+                IdempotencyKey = "same-key"
+            }, userId));
+    }
+
+    [Fact]
     public async Task UsageTypeMustMatchEntitlementUnit()
     {
         using var db = CreateDbContext();
