@@ -222,7 +222,7 @@ Production must persist DataProtection keys outside the publish directory. AriaH
 By default, the application uses:
 
 ```text
-C:\ProgramData\AriaHR\DataProtection-Keys
+C:\\ProgramData\\AriaHR\\DataProtection-Keys
 ```
 
 You can override this location with the environment variable:
@@ -237,8 +237,8 @@ Before starting/recycling the site:
 2. Grant **Modify** permission to the site's actual application-pool identity (replace the pool name):
 
 ```powershell
-New-Item -ItemType Directory -Force "C:\ProgramData\AriaHR\DataProtection-Keys"
-icacls "C:\ProgramData\AriaHR\DataProtection-Keys" /grant "IIS AppPool\YOUR_APP_POOL_NAME:(OI)(CI)M"
+New-Item -ItemType Directory -Force "C:\\ProgramData\\AriaHR\\DataProtection-Keys"
+icacls "C:\\ProgramData\\AriaHR\\DataProtection-Keys" /grant "IIS AppPool\\YOUR_APP_POOL_NAME:(OI)(CI)M"
 ```
 
 3. Keep this directory across deployments and application-pool recycles. Never delete or regenerate existing keys during a normal deployment; doing so can invalidate previously protected payloads.

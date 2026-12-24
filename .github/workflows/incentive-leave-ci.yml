@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - fix/incentive-leave-quota-reservation
+      - fix/production-readiness-warnings
   pull_request:
     branches:
       - main
