@@ -29,6 +29,10 @@ public class CreateIncentiveLeaveEntitlementUseCase : ICreateIncentiveLeaveEntit
         if (request == null) throw new ArgumentNullException(nameof(request));
         if (userId == Guid.Empty) throw new ArgumentException("شناسه کاربر الزامی است.", nameof(userId));
         if (request.EmployeeId == Guid.Empty) throw new ArgumentException("شناسه کارمند الزامی است.", nameof(request.EmployeeId));
+        if (!Enum.IsDefined(typeof(IncentiveLeavePeriod), request.Period))
+            throw new ArgumentException("دوره تخصیص معتبر نیست.", nameof(request.Period));
+        if (!Enum.IsDefined(typeof(IncentiveLeaveUnit), request.Unit))
+            throw new ArgumentException("واحد تخصیص معتبر نیست.", nameof(request.Unit));
         if (request.AllocatedAmount <= 0) throw new ArgumentException("مقدار تخصیص یافته باید بزرگتر از صفر باشد.", nameof(request.AllocatedAmount));
         if (request.EffectiveStartDate == default) throw new ArgumentException("تاریخ شروع اثر الزامی است.", nameof(request.EffectiveStartDate));
         if (request.ExpirationDate.HasValue && request.ExpirationDate.Value < request.EffectiveStartDate)
