@@ -31,6 +31,8 @@ public class CreateIncentiveLeaveUsageUseCase : ICreateIncentiveLeaveUsageUseCas
         if (userId == Guid.Empty) throw new ArgumentException("شناسه کاربر الزامی است.", nameof(userId));
         if (request.EntitlementId == Guid.Empty) throw new ArgumentException("شناسه تخصیص الزامی است.", nameof(request.EntitlementId));
         if (request.Amount <= 0) throw new ArgumentException("مقدار استفاده باید بزرگتر از صفر باشد.", nameof(request.Amount));
+        if (!Enum.IsDefined(typeof(IncentiveLeaveUsageType), request.UsageType))
+            throw new ArgumentException("نوع استفاده از مرخصی تشویقی معتبر نیست.", nameof(request.UsageType));
         if (request.Date == default) throw new ArgumentException("تاریخ استفاده الزامی است.", nameof(request.Date));
 
         var employeeDetails = await _employeeLookupService.GetEmployeeDetailsByUserIdAsync(userId, cancellationToken);
