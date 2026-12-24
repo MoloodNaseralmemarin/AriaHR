@@ -12,6 +12,7 @@ public interface IIncentiveLeaveUsageRepository
     Task<IReadOnlyList<IncentiveLeaveUsage>> GetByOrganizationAsync(Guid organizationId, CancellationToken cancellationToken = default);
 
     Task<decimal> GetUsedAmountAsync(Guid entitlementId, DateOnly periodStart, DateOnly periodEnd, CancellationToken cancellationToken = default);
+    Task<decimal> GetReservedAmountAsync(Guid entitlementId, DateOnly periodStart, DateOnly periodEnd, CancellationToken cancellationToken = default);
     Task<bool> HasIdempotencyKeyAsync(Guid entitlementId, string key, CancellationToken cancellationToken = default);
 
     Task UpdateAsync(IncentiveLeaveUsage usage, CancellationToken cancellationToken = default);

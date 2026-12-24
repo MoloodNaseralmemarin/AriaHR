@@ -61,6 +61,18 @@ public class IncentiveLeaveUsageRepository : IIncentiveLeaveUsageRepository
             .SumAsync(u => (decimal?)u.Amount, cancellationToken) ?? 0m;
     }
 
+    public async Task<decimal> GetReservedAmountAsync(Guid entitlementId, DateOnly periodStart, DateOnly periodEnd, CancellationToken cancellationToken = default)
+    {
+        return await _dbContext.IncentiveLeaveUsages
+            .AsNoTracking()
+            .Where(u => u.EntitlementId == entitlementId &&
+                        !u.IsDeleted &&
+                        (u.Status == RequestStatus.Approved || u.Status == RequestStatus.Pending) &&
+                        u.Date >= periodStart &&
+                        u.Date <= periodEnd)
+            .SumAsync(u => (decimal?)u.Amount, cancellationToken) ?? 0m;
+    }
+
     public async Task<bool> HasIdempotencyKeyAsync(Guid entitlementId, string key, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(key)) return false;
