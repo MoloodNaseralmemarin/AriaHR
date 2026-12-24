@@ -708,4 +708,128 @@ public class IdentityAuthenticationTests
         Assert.NotNull(token2.RevokedAtUtc);
         Assert.Null(token3.RevokedAtUtc);
     }
+
+    [Fact]
+    public async Task VerifyOtp_ExistingLegacyDevice_DoesNotRegisterItAgain_AndLoginSucceeds()
+    {
+        using var dbContext = CreateDbContext();
+        var userRepo = new UserRepository(dbContext);
+        var otpRepo = new OtpCodeRepository(dbContext);
+        var userRoleRepo = new UserRoleRepository(dbContext);
+        var tokenService = new JwtTokenService(_jwtOptions);
+
+        var user = new User
+        {
+            Id = Guid.NewGuid(),
+            FirstName = "Employee",
+            LastName = "LegacyDevice",
+            PhoneNumber = "09120001122",
+            Email = "legacy-device@ariahr.test",
+            IsActive = true,
+            CreatedAtUtc = DateTime.UtcNow
+        };
+        var role = new Role { Id = Guid.NewGuid(), Name = "Employee", Description = "Employee" };
+        await dbContext.Users.AddAsync(user);
+        await dbContext.Roles.AddAsync(role);
+        await dbContext.UserRoles.AddAsync(new UserRole { UserId = user.Id, RoleId = role.Id });
+
+        const string rawCode = "2468";
+        await dbContext.OtpCodes.AddAsync(new OtpCode
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            PhoneNumber = user.PhoneNumber,
+            CodeHash = tokenService.HashToken(rawCode),
+            CreatedAtUtc = DateTime.UtcNow,
+            ExpiresAtUtc = DateTime.UtcNow.AddMinutes(2),
+            IsUsed = false,
+            AttemptCount = 0
+        });
+        await dbContext.SaveChangesAsync();
+
+        var employeeId = Guid.NewGuid();
+        var organizationId = Guid.NewGuid();
+        var legacyDeviceService = new ExistingLegacyDeviceService(employeeId);
+        var employeeLookup = new FixedEmployeeLookupService(employeeId, organizationId);
+        var identityDeviceRepository = new TrustedDeviceRepository(dbContext);
+
+        var verifyUseCase = new VerifyOtpUseCase(
+            userRepo,
+            otpRepo,
+            userRoleRepo,
+            tokenService,
+            _otpOptions,
+            employeeLookupService: employeeLookup,
+            trustedDeviceService: legacyDeviceService,
+            identityDeviceRepository: identityDeviceRepository);
+
+        var result = await verifyUseCase.ExecuteAsync(
+            new VerifyOtpRequest(user.PhoneNumber, rawCode, DeviceId: "legacy-browser-device"));
+
+        Assert.True(result.Success);
+        Assert.NotNull(result.Response);
+        Assert.False(string.IsNullOrWhiteSpace(result.Response.AccessToken));
+        Assert.Equal(0, legacyDeviceService.RegisterCalls);
+    }
+
+    private sealed class FixedEmployeeLookupService(Guid employeeId, Guid organizationId)
+        : AriaHR.Shared.Services.IEmployeeLookupService
+    {
+        public Task<(Guid EmployeeId, Guid OrganizationId)?> GetEmployeeDetailsByUserIdAsync(
+            Guid userId,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult<(Guid EmployeeId, Guid OrganizationId)?>((employeeId, organizationId));
+
+        public Task<IReadOnlyDictionary<Guid, (string FirstName, string LastName, string FullName)>> GetEmployeeNamesByIdsAsync(
+            IEnumerable<Guid> employeeIds,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyDictionary<Guid, (string FirstName, string LastName, string FullName)>>(
+                new Dictionary<Guid, (string FirstName, string LastName, string FullName)>());
+    }
+
+    private sealed class ExistingLegacyDeviceService(Guid employeeId)
+        : AriaHR.Shared.Services.ITrustedDeviceService
+    {
+        public int RegisterCalls { get; private set; }
+
+        public Task<AriaHR.Shared.Services.TrustedDevice?> GetActiveDeviceAsync(
+            Guid requestedEmployeeId,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult<AriaHR.Shared.Services.TrustedDevice?>(
+                requestedEmployeeId == employeeId
+                    ? new AriaHR.Shared.Services.TrustedDevice
+                    {
+                        Id = Guid.NewGuid(),
+                        EmployeeId = employeeId,
+                        DeviceId = "already-registered-device",
+                        RegisteredAtUtc = DateTime.UtcNow
+                    }
+                    : null);
+
+        public Task<AriaHR.Shared.Services.TrustedDevice> RegisterDeviceAsync(
+            Guid requestedEmployeeId,
+            string deviceId,
+            CancellationToken cancellationToken = default)
+        {
+            RegisterCalls++;
+            throw new InvalidOperationException("The legacy device is already registered.");
+        }
+
+        public Task<AriaHR.Shared.Services.TrustedDevice> RevokeDeviceAsync(
+            Guid requestedEmployeeId,
+            CancellationToken cancellationToken = default)
+            => throw new NotImplementedException();
+
+        public Task<AriaHR.Shared.Services.TrustedDevice> ReplaceDeviceAsync(
+            Guid requestedEmployeeId,
+            string newDeviceId,
+            CancellationToken cancellationToken = default)
+            => throw new NotImplementedException();
+
+        public Task<bool> ValidateDeviceAsync(
+            Guid requestedEmployeeId,
+            string deviceId,
+            CancellationToken cancellationToken = default)
+            => Task.FromResult(false);
+    }
 }
