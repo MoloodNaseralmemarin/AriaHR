@@ -77,6 +77,9 @@ public class DeviceReplacementRequestDto
     /// </summary>
     public Guid OrganizationId { get; set; }
 
+    public string? NewDeviceName { get; set; }
+    public string? NewDevicePlatform { get; set; }
+
     /// <summary>
     /// Valid status values for the replacement request.
     /// </summary>
