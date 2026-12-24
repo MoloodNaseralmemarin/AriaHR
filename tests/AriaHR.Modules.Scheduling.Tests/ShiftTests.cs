@@ -3,6 +3,7 @@ using AriaHR.Modules.Scheduling.Application.UseCases.AssignShift;
 using AriaHR.Modules.Scheduling.Application.UseCases.DefineShift;
 using AriaHR.Modules.Scheduling.Application.UseCases.DeleteShift;
 using AriaHR.Modules.Scheduling.Application.UseCases.GetActiveShifts;
+using AriaHR.Modules.Scheduling.Application.UseCases.DeactivateShift;
 using AriaHR.Modules.Scheduling.Application.UseCases.GetShiftById;
 using AriaHR.Modules.Scheduling.Application.UseCases.UpdateShift;
 using AriaHR.Modules.Scheduling.Infrastructure.Persistence;
@@ -466,5 +467,61 @@ public class ShiftTests
             .Single(i => i.GetDatabaseName() == "IX_ShiftAssignments_EmployeeId_Date");
         Assert.True(uniqueAssignmentIndex.IsUnique);
         Assert.Equal("[IsDeleted] = 0", uniqueAssignmentIndex.GetFilter());
+    }
+
+    [Fact]
+    public async Task GetShiftById_OvernightShift_ReturnsOvernightFlagAndDuration()
+    {
+        using var dbContext = CreateDbContext();
+        var repository = new ShiftRepository(dbContext);
+        var defineUseCase = new DefineShiftUseCase(repository);
+        var getByIdUseCase = new GetShiftByIdUseCase(repository);
+
+        var orgId = Guid.NewGuid();
+        var created = await defineUseCase.ExecuteAsync(
+            new DefineShiftRequest("Night Shift", new TimeOnly(20, 0), new TimeOnly(4, 0)), orgId);
+
+        var result = await getByIdUseCase.ExecuteAsync(created.Id, orgId);
+
+        Assert.NotNull(result);
+        Assert.True(result.IsOvernight);
+        Assert.Equal(480, result.DurationMinutes);
+        Assert.Equal(created.CreatedAtUtc, result.CreatedAtUtc);
+    }
+
+    [Fact]
+    public async Task GetShiftById_InactiveShift_ReturnsDeactivationReasonAndDate()
+    {
+        using var dbContext = CreateDbContext();
+        var repository = new ShiftRepository(dbContext);
+        var defineUseCase = new DefineShiftUseCase(repository);
+        var deactivateUseCase = new DeactivateShiftUseCase(repository);
+        var getByIdUseCase = new GetShiftByIdUseCase(repository);
+
+        var orgId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var created = await defineUseCase.ExecuteAsync(
+            new DefineShiftRequest("Day Shift", new TimeOnly(8, 0), new TimeOnly(16, 0)), orgId);
+
+        await deactivateUseCase.ExecuteAsync(created.Id, "No longer needed", userId, orgId);
+
+        var result = await getByIdUseCase.ExecuteAsync(created.Id, orgId);
+
+        Assert.NotNull(result);
+        Assert.False(result.IsActive);
+        Assert.Equal("No longer needed", result.DeactivationReason);
+        Assert.NotNull(result.DeactivatedAtUtc);
+    }
+
+    [Fact]
+    public async Task GetShiftById_NotFound_ReturnsNull()
+    {
+        using var dbContext = CreateDbContext();
+        var repository = new ShiftRepository(dbContext);
+        var getByIdUseCase = new GetShiftByIdUseCase(repository);
+
+        var result = await getByIdUseCase.ExecuteAsync(Guid.NewGuid(), Guid.NewGuid());
+
+        Assert.Null(result);
     }
 }
