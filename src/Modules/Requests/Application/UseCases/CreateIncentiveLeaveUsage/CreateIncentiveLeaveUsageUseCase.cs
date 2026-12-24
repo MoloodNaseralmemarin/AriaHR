@@ -31,6 +31,8 @@ public class CreateIncentiveLeaveUsageUseCase : ICreateIncentiveLeaveUsageUseCas
         if (userId == Guid.Empty) throw new ArgumentException("شناسه کاربر الزامی است.", nameof(userId));
         if (request.EntitlementId == Guid.Empty) throw new ArgumentException("شناسه تخصیص الزامی است.", nameof(request.EntitlementId));
         if (request.Amount <= 0) throw new ArgumentException("مقدار استفاده باید بزرگتر از صفر باشد.", nameof(request.Amount));
+        if (!Enum.IsDefined(typeof(IncentiveLeaveUsageType), request.UsageType))
+            throw new ArgumentException("نوع استفاده از مرخصی تشویقی معتبر نیست.", nameof(request.UsageType));
         if (request.Date == default) throw new ArgumentException("تاریخ استفاده الزامی است.", nameof(request.Date));
 
         var employeeDetails = await _employeeLookupService.GetEmployeeDetailsByUserIdAsync(userId, cancellationToken);
@@ -45,6 +47,11 @@ public class CreateIncentiveLeaveUsageUseCase : ICreateIncentiveLeaveUsageUseCas
 
             if (entitlement.OrganizationId != organizationId || entitlement.EmployeeId != employeeId)
                 throw new UnauthorizedAccessException("این تخصیص متعلق به شما نمی‌باشد.");
+
+            if (entitlement.Unit == IncentiveLeaveUnit.Hours && request.UsageType == IncentiveLeaveUsageType.FullDayAbsence)
+                throw new ArgumentException("برای سهمیه ساعتی فقط تأخیر مجاز و خروج زودتر قابل ثبت است.");
+            if (entitlement.Unit == IncentiveLeaveUnit.Days && request.UsageType != IncentiveLeaveUsageType.FullDayAbsence)
+                throw new ArgumentException("برای سهمیه روزانه فقط غیبت یک روز کامل قابل ثبت است.");
 
             if (!entitlement.IsActive) throw new InvalidOperationException("تخصیص مرخصی تشویقی غیرفعال است.");
             if (request.Date < entitlement.EffectiveStartDate) throw new ArgumentException("تاریخ استفاده قبل از شروع اثر تخصیص است.");

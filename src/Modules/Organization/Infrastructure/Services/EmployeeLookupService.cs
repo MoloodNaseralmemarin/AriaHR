@@ -91,6 +91,22 @@ public class EmployeeLookupService : IEmployeeLookupService
         return result;
     }
 
+    public async Task<Guid?> GetEmployeeOrganizationAsync(
+        Guid employeeId,
+        CancellationToken cancellationToken = default)
+    {
+        if (employeeId == Guid.Empty)
+        {
+            return null;
+        }
+
+        return await _organizationDbContext.Employees
+            .AsNoTracking()
+            .Where(e => e.Id == employeeId && !e.IsDeleted && e.IsActive)
+            .Select(e => (Guid?)e.OrganizationId)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
     public async Task<string?> GetEmployeeProfileImageUrlByUserIdAsync(
         Guid userId,
         CancellationToken cancellationToken = default)

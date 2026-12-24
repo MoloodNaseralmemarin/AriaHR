@@ -31,6 +31,9 @@ public class IncentiveLeaveTests
             if (userId == Guid.Empty) return Task.FromResult<(Guid, Guid)?>(null);
             return Task.FromResult<(Guid, Guid)?>((_employeeId, _organizationId));
         }
+        public Task<Guid?> GetEmployeeOrganizationAsync(Guid employeeId, CancellationToken cancellationToken = default)
+            => Task.FromResult<Guid?>(employeeId == _employeeId ? _organizationId : null);
+
         public Task<IReadOnlyDictionary<Guid, (string FirstName, string LastName, string FullName)>> GetEmployeeNamesByIdsAsync(IEnumerable<Guid> employeeIds, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyDictionary<Guid, (string, string, string)>>(new Dictionary<Guid, (string, string, string)>());
     }
@@ -64,7 +67,7 @@ public class IncentiveLeaveTests
         var userId = Guid.NewGuid();
         var empId = Guid.NewGuid();
         var orgId = Guid.NewGuid();
-        var uc = new CreateIncentiveLeaveEntitlementUseCase(repo);
+        var uc = new CreateIncentiveLeaveEntitlementUseCase(repo, new MockEmployeeLookupService(empId, orgId));
         var req = new CreateIncentiveLeaveEntitlementRequest
         {
             EmployeeId = empId,
@@ -89,7 +92,7 @@ public class IncentiveLeaveTests
         var empId = Guid.NewGuid();
         var orgA = Guid.NewGuid();
         var orgB = Guid.NewGuid();
-        var uc = new CreateIncentiveLeaveEntitlementUseCase(repo);
+        var uc = new CreateIncentiveLeaveEntitlementUseCase(repo, new MockEmployeeLookupService(empId, orgB));
         var req = new CreateIncentiveLeaveEntitlementRequest
         {
             EmployeeId = empId,
@@ -100,6 +103,31 @@ public class IncentiveLeaveTests
             EffectiveStartDate = new DateOnly(2026, 1, 1)
         };
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => uc.ExecuteAsync(req, userId, orgA, false));
+    }
+
+    [Fact]
+    public async Task CreateEntitlement_EmployeeFromDifferentOrganization_ThrowsUnauthorized()
+    {
+        using var db = CreateDbContext();
+        var repo = new IncentiveLeaveEntitlementRepository(db);
+        var employeeId = Guid.NewGuid();
+        var managerOrganizationId = Guid.NewGuid();
+        var employeeOrganizationId = Guid.NewGuid();
+        var useCase = new CreateIncentiveLeaveEntitlementUseCase(
+            repo,
+            new MockEmployeeLookupService(employeeId, employeeOrganizationId));
+
+        var request = new CreateIncentiveLeaveEntitlementRequest
+        {
+            EmployeeId = employeeId,
+            Period = IncentiveLeavePeriod.Monthly,
+            Unit = IncentiveLeaveUnit.Hours,
+            AllocatedAmount = 8,
+            EffectiveStartDate = new DateOnly(2026, 1, 1)
+        };
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            useCase.ExecuteAsync(request, Guid.NewGuid(), managerOrganizationId, false));
     }
 
     [Fact]
@@ -128,6 +156,35 @@ public class IncentiveLeaveTests
         var bal = await balanceUc.ExecuteAsync(ent.Id, userId, orgId, false);
         Assert.Equal(2m, bal.UsedAmount);
         Assert.Equal(3m, bal.RemainingAmount);
+    }
+
+    [Fact]
+    public async Task UsageTypeMustMatchEntitlementUnit()
+    {
+        using var db = CreateDbContext();
+        var entitlementRepository = new IncentiveLeaveEntitlementRepository(db);
+        var usageRepository = new IncentiveLeaveUsageRepository(db);
+        var employeeId = Guid.NewGuid();
+        var organizationId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var entitlement = await SeedEntitlement(
+            db,
+            organizationId,
+            employeeId,
+            unit: IncentiveLeaveUnit.Hours);
+        var useCase = new CreateIncentiveLeaveUsageUseCase(
+            entitlementRepository,
+            usageRepository,
+            new MockEmployeeLookupService(employeeId, organizationId));
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            useCase.ExecuteAsync(new CreateIncentiveLeaveUsageRequest
+            {
+                EntitlementId = entitlement.Id,
+                UsageType = IncentiveLeaveUsageType.FullDayAbsence,
+                Amount = 1,
+                Date = new DateOnly(2026, 12, 10)
+            }, userId));
     }
 
     [Fact]
