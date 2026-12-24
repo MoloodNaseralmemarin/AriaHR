@@ -87,6 +87,7 @@ public static class DependencyInjection
         services.AddScoped<IssueDeviceChallengeUseCase>();
         services.AddScoped<DeactivateTrustedDeviceUseCase>();
         services.AddScoped<RevokeTrustedDeviceUseCase>();
+        services.AddScoped<IGetMyTrustedDevicesUseCase, GetMyTrustedDevicesUseCase>();
 
         return services;
     }

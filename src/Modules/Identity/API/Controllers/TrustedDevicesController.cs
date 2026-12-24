@@ -50,6 +50,7 @@ public class TrustedDevicesController : ControllerBase
     private readonly IssueDeviceChallengeUseCase _issueDeviceChallengeUseCase;
     private readonly ICurrentUserService? _currentUserService;
     private readonly IEmployeeLookupService? _employeeLookupService;
+    private readonly IGetMyTrustedDevicesUseCase? _getMyTrustedDevicesUseCase;
 
     public TrustedDevicesController(
         RegisterTrustedDeviceUseCase registerTrustedDeviceUseCase,
@@ -58,7 +59,8 @@ public class TrustedDevicesController : ControllerBase
         RevokeTrustedDeviceUseCase revokeTrustedDeviceUseCase,
         IssueDeviceChallengeUseCase issueDeviceChallengeUseCase,
         ICurrentUserService? currentUserService = null,
-        IEmployeeLookupService? employeeLookupService = null)
+        IEmployeeLookupService? employeeLookupService = null,
+        IGetMyTrustedDevicesUseCase? getMyTrustedDevicesUseCase = null)
     {
         _registerTrustedDeviceUseCase = registerTrustedDeviceUseCase ?? throw new ArgumentNullException(nameof(registerTrustedDeviceUseCase));
         _activateTrustedDeviceUseCase = activateTrustedDeviceUseCase ?? throw new ArgumentNullException(nameof(activateTrustedDeviceUseCase));
@@ -67,6 +69,7 @@ public class TrustedDevicesController : ControllerBase
         _issueDeviceChallengeUseCase = issueDeviceChallengeUseCase ?? throw new ArgumentNullException(nameof(issueDeviceChallengeUseCase));
         _currentUserService = currentUserService;
         _employeeLookupService = employeeLookupService;
+        _getMyTrustedDevicesUseCase = getMyTrustedDevicesUseCase;
     }
 
     /// <summary>
@@ -450,6 +453,50 @@ public class TrustedDevicesController : ControllerBase
             {
                 Status = StatusCodes.Status400BadRequest,
                 Title = "ورودی نامعتبر",
+                Detail = ex.Message
+            });
+        }
+    }
+
+    /// <summary>
+    /// Returns all trusted devices registered for the currently authenticated employee.
+    /// Device identity is resolved from the authenticated user; client-supplied user identifiers are not trusted.
+    /// </summary>
+    [HttpGet("my-devices")]
+    [HttpGet("/api/identity/trusted-devices/my-devices")]
+    [Authorize(Policy = "EmployeePolicy")]
+    [ProducesResponseType(typeof(MyTrustedDevicesResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> GetMyDevices(CancellationToken cancellationToken)
+    {
+        if (_getMyTrustedDevicesUseCase == null)
+        {
+            return StatusCode(StatusCodes.Status500InternalServerError, new ProblemDetails
+            {
+                Status = StatusCodes.Status500InternalServerError,
+                Title = "سرویس در دسترس نیست",
+                Detail = "Trusted device service is not configured."
+            });
+        }
+
+        var userId = ResolveCurrentUserId();
+        if (!userId.HasValue)
+        {
+            return Unauthorized();
+        }
+
+        try
+        {
+            var result = await _getMyTrustedDevicesUseCase.ExecuteAsync(cancellationToken);
+            return Ok(result);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return Unauthorized(new ProblemDetails
+            {
+                Status = StatusCodes.Status401Unauthorized,
+                Title = "دسترسی غیرمجاز",
                 Detail = ex.Message
             });
         }
