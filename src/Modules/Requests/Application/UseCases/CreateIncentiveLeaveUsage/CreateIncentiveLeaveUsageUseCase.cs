@@ -34,9 +34,9 @@ public class CreateIncentiveLeaveUsageUseCase : ICreateIncentiveLeaveUsageUseCas
         if (!Enum.IsDefined(typeof(IncentiveLeaveUsageType), request.UsageType))
             throw new ArgumentException("نوع استفاده از مرخصی تشویقی معتبر نیست.", nameof(request.UsageType));
         if (request.Date == default) throw new ArgumentException("تاریخ استفاده الزامی است.", nameof(request.Date));
-        if (request.IdempotencyKey?.Trim().Length > 100)
+        if (request.IdempotencyKey is { } idempotencyKey && idempotencyKey.Trim().Length > 100)
             throw new ArgumentException("شناسه یکتای درخواست نمی‌تواند بیش از ۱۰۰ کاراکتر باشد.", nameof(request.IdempotencyKey));
-        if (request.Reason?.Length > 500)
+        if (request.Reason is { Length: > 500 })
             throw new ArgumentException("توضیحات نمی‌تواند بیش از ۵۰۰ کاراکتر باشد.", nameof(request.Reason));
         if (request.StartTime.HasValue != request.EndTime.HasValue)
             throw new ArgumentException("زمان شروع و پایان باید هم‌زمان وارد شوند.");
