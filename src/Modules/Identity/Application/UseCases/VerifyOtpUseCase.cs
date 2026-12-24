@@ -95,12 +95,6 @@ public class VerifyOtpUseCase
             return new VerifyOtpResult(false, "کد تایید اشتباه است.", ErrorType: "INVALID_CODE");
         }
 
-        otpCode.IsUsed = true;
-        await _otpCodeRepository.UpdateAsync(otpCode, cancellationToken);
-
-        user.LastLoginAt = DateTime.UtcNow;
-        await _userRepository.UpdateAsync(user, cancellationToken);
-
         var roles = await _userRoleRepository.GetRolesByUserIdAsync(user.Id, cancellationToken);
         var roleNames = roles.Select(r => r.Name).ToList();
 
@@ -150,11 +144,26 @@ public class VerifyOtpUseCase
                     }
                     else if (_trustedDeviceService != null)
                     {
-                        await _trustedDeviceService.RegisterDeviceAsync(employeeId, request.DeviceId, cancellationToken);
+                        // Older clients send only DeviceId and use the legacy Organization store.
+                        // Check that store before registering so a device created on the first login
+                        // does not cause every subsequent login to throw "already has an active device".
+                        var legacyActiveDevice = await _trustedDeviceService.GetActiveDeviceAsync(employeeId, cancellationToken);
+                        if (legacyActiveDevice == null)
+                        {
+                            await _trustedDeviceService.RegisterDeviceAsync(employeeId, request.DeviceId, cancellationToken);
+                        }
                     }
                 }
             }
         }
+
+        // Consume the OTP only after trusted-device handling succeeds. If device persistence
+        // fails, the user can retry with the same code instead of being locked out.
+        otpCode.IsUsed = true;
+        await _otpCodeRepository.UpdateAsync(otpCode, cancellationToken);
+
+        user.LastLoginAt = DateTime.UtcNow;
+        await _userRepository.UpdateAsync(user, cancellationToken);
 
         string accessToken = _tokenService.GenerateAccessToken(user, roleNames);
         var expiresAt = DateTime.UtcNow.AddMinutes(_tokenService.AccessTokenExpirationMinutes);
