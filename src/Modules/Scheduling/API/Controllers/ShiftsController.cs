@@ -168,6 +168,12 @@ public class ShiftsController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetShiftById(Guid id, CancellationToken cancellationToken)
     {
+        Guid userId = _currentUserService.UserId;
+        if (userId == Guid.Empty)
+        {
+            return Unauthorized();
+        }
+
         if (!_currentUserService.IsInRole("SystemAdmin"))
         {
             var userOrgId = _currentUserService.OrganizationId;

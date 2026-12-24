@@ -10,4 +10,6 @@ public record ShiftDto(
     string? DeactivationReason = null,
     DateTime? DeactivatedAtUtc = null,
     Guid? DeactivatedByUserId = null,
-    int DurationMinutes = 0);
+    int DurationMinutes = 0,
+    bool IsOvernight = false,
+    DateTime CreatedAtUtc = default);

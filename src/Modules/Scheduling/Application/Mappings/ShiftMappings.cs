@@ -18,6 +18,8 @@ public static class ShiftMappings
             shift.DeactivationReason,
             shift.DeactivatedAtUtc,
             shift.DeactivatedByUserId,
-            ShiftTimeRules.GetDurationMinutes(shift.StartTime, shift.EndTime));
+            ShiftTimeRules.GetDurationMinutes(shift.StartTime, shift.EndTime),
+            ShiftTimeRules.IsOvernight(shift.StartTime, shift.EndTime),
+            shift.CreatedAtUtc);
     }
 }
