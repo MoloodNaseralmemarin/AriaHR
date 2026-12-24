@@ -1,0 +1,28 @@
+name: .NET CI
+
+on:
+  push:
+    branches:
+      - main
+      - fix/incentive-leave-quota-reservation
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  requests-build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore Requests test project
+        run: dotnet restore tests/AriaHR.Modules.Requests.Tests/AriaHR.Modules.Requests.Tests.csproj
+      - name: Build and test Requests module
+        run: dotnet test tests/AriaHR.Modules.Requests.Tests/AriaHR.Modules.Requests.Tests.csproj --configuration Release --no-restore
