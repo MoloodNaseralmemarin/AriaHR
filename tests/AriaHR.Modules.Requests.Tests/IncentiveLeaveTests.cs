@@ -92,7 +92,7 @@ public class IncentiveLeaveTests
         var empId = Guid.NewGuid();
         var orgA = Guid.NewGuid();
         var orgB = Guid.NewGuid();
-        var uc = new CreateIncentiveLeaveEntitlementUseCase(repo);
+        var uc = new CreateIncentiveLeaveEntitlementUseCase(repo, new MockEmployeeLookupService(empId, orgB));
         var req = new CreateIncentiveLeaveEntitlementRequest
         {
             EmployeeId = empId,
