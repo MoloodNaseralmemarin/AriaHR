@@ -2,17 +2,21 @@ using AriaHR.Modules.Requests.Application.DTOs;
 using AriaHR.Modules.Requests.Application.Repositories;
 using AriaHR.Modules.Requests.Domain.Entities;
 using AriaHR.Modules.Requests.Domain.Enums;
+using AriaHR.Shared.Services;
 
 namespace AriaHR.Modules.Requests.Application.UseCases.CreateIncentiveLeaveEntitlement;
 
 public class CreateIncentiveLeaveEntitlementUseCase : ICreateIncentiveLeaveEntitlementUseCase
 {
     private readonly IIncentiveLeaveEntitlementRepository _repository;
+    private readonly IEmployeeLookupService _employeeLookupService;
 
     public CreateIncentiveLeaveEntitlementUseCase(
-        IIncentiveLeaveEntitlementRepository repository)
+        IIncentiveLeaveEntitlementRepository repository,
+        IEmployeeLookupService employeeLookupService)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
+        _employeeLookupService = employeeLookupService ?? throw new ArgumentNullException(nameof(employeeLookupService));
     }
 
     public async Task<IncentiveLeaveEntitlementDto> ExecuteAsync(
@@ -45,6 +49,16 @@ public class CreateIncentiveLeaveEntitlementUseCase : ICreateIncentiveLeaveEntit
                 : userOrganizationId;
             if (orgId == Guid.Empty) throw new ArgumentException("شناسه سازمان الزامی است.", nameof(request.OrganizationId));
         }
+
+        var employeeOrganizationId = await _employeeLookupService.GetEmployeeOrganizationAsync(
+            request.EmployeeId,
+            cancellationToken);
+
+        if (!employeeOrganizationId.HasValue)
+            throw new KeyNotFoundException("کارمند فعال و معتبری با شناسه واردشده یافت نشد.");
+
+        if (employeeOrganizationId.Value != orgId)
+            throw new UnauthorizedAccessException("امکان تخصیص مرخصی تشویقی به کارمند مرکز دیگر وجود ندارد.");
 
         var now = DateTime.UtcNow;
         var entity = new IncentiveLeaveEntitlement
