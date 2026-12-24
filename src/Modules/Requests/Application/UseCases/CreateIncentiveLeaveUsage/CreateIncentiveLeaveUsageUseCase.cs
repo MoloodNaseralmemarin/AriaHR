@@ -46,6 +46,11 @@ public class CreateIncentiveLeaveUsageUseCase : ICreateIncentiveLeaveUsageUseCas
             if (entitlement.OrganizationId != organizationId || entitlement.EmployeeId != employeeId)
                 throw new UnauthorizedAccessException("این تخصیص متعلق به شما نمی‌باشد.");
 
+            if (entitlement.Unit == IncentiveLeaveUnit.Hours && request.UsageType == IncentiveLeaveUsageType.FullDayAbsence)
+                throw new ArgumentException("برای سهمیه ساعتی فقط تأخیر مجاز و خروج زودتر قابل ثبت است.");
+            if (entitlement.Unit == IncentiveLeaveUnit.Days && request.UsageType != IncentiveLeaveUsageType.FullDayAbsence)
+                throw new ArgumentException("برای سهمیه روزانه فقط غیبت یک روز کامل قابل ثبت است.");
+
             if (!entitlement.IsActive) throw new InvalidOperationException("تخصیص مرخصی تشویقی غیرفعال است.");
             if (request.Date < entitlement.EffectiveStartDate) throw new ArgumentException("تاریخ استفاده قبل از شروع اثر تخصیص است.");
             if (entitlement.ExpirationDate.HasValue && request.Date > entitlement.ExpirationDate.Value) throw new InvalidOperationException("تخصیص مرخصی تشویقی منقضی شده است.");
