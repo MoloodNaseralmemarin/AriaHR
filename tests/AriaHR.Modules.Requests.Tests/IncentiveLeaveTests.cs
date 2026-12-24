@@ -159,6 +159,35 @@ public class IncentiveLeaveTests
     }
 
     [Fact]
+    public async Task UsageTypeMustMatchEntitlementUnit()
+    {
+        using var db = CreateDbContext();
+        var entitlementRepository = new IncentiveLeaveEntitlementRepository(db);
+        var usageRepository = new IncentiveLeaveUsageRepository(db);
+        var employeeId = Guid.NewGuid();
+        var organizationId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var entitlement = await SeedEntitlement(
+            db,
+            organizationId,
+            employeeId,
+            unit: IncentiveLeaveUnit.Hours);
+        var useCase = new CreateIncentiveLeaveUsageUseCase(
+            entitlementRepository,
+            usageRepository,
+            new MockEmployeeLookupService(employeeId, organizationId));
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            useCase.ExecuteAsync(new CreateIncentiveLeaveUsageRequest
+            {
+                EntitlementId = entitlement.Id,
+                UsageType = IncentiveLeaveUsageType.FullDayAbsence,
+                Amount = 1,
+                Date = new DateOnly(2026, 12, 10)
+            }, userId));
+    }
+
+    [Fact]
     public async Task FullDay_RequiresApproval_ThenApprove_Deducts()
     {
         using var db = CreateDbContext();
