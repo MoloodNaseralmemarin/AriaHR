@@ -7,4 +7,8 @@ public record VerifyOtpRequest(
     string PhoneNumber,
     string Code,
     string? DeviceId = null,
-    string? DeviceInfo = null);
+    string? DeviceInfo = null,
+    string? DeviceName = null,
+    string? Platform = null,
+    string? PublicKey = null,
+    string? KeyAlgorithm = null);

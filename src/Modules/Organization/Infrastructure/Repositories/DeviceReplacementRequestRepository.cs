@@ -5,6 +5,7 @@ using AriaHR.Modules.Organization.Application.Repositories;
 using AriaHR.Modules.Organization.Domain.Entities;
 using AriaHR.Modules.Organization.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace AriaHR.Modules.Organization.Infrastructure.Repositories;
 
@@ -76,15 +77,16 @@ public class DeviceReplacementRequestRepository : IDeviceReplacementRequestRepos
         Guid managerId,
         CancellationToken cancellationToken = default)
     {
-        var supportsTransaction = _dbContext.Database.IsRelational();
-        await using var transaction = supportsTransaction
-            ? await _dbContext.Database.BeginTransactionAsync(cancellationToken)
-            : null;
-
-        Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction? identityTransaction = null;
-        if (_identityDbContext != null && _identityDbContext.Database.IsRelational())
+        Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction? transaction = null;
+        if (_dbContext.Database.IsRelational())
         {
-            identityTransaction = await _identityDbContext.Database.BeginTransactionAsync(cancellationToken);
+            await _dbContext.Database.OpenConnectionAsync(cancellationToken);
+            transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+            if (_identityDbContext != null)
+            {
+                _identityDbContext.Database.SetDbConnection(_dbContext.Database.GetDbConnection());
+                _identityDbContext.Database.UseTransaction(transaction!.GetDbTransaction());
+            }
         }
 
         try
@@ -132,7 +134,25 @@ public class DeviceReplacementRequestRepository : IDeviceReplacementRequestRepos
                 var identityActive = await _identityDbContext.TrustedDevices
                     .FirstOrDefaultAsync(x => !x.IsDeleted && x.EmployeeId == request.EmployeeId && x.Status == "Active", cancellationToken);
 
-                Guid identityUserId = identityActive?.UserId ?? Guid.Empty;
+                // Resolve UserId correctly.
+                Guid identityUserId = Guid.Empty;
+                if (identityActive != null && identityActive.UserId != Guid.Empty)
+                {
+                    identityUserId = identityActive.UserId;
+                }
+                else
+                {
+                    var employee = await _dbContext.Employees.FirstOrDefaultAsync(e => e.Id == request.EmployeeId, cancellationToken);
+                    if (employee != null && employee.UserId != Guid.Empty)
+                    {
+                        identityUserId = employee.UserId;
+                    }
+                }
+
+                if (identityUserId == Guid.Empty)
+                {
+                    throw new InvalidOperationException("شناسه کاربر دستگاه جدید نامعتبر است.");
+                }
 
                 if (identityActive != null)
                 {
@@ -154,19 +174,22 @@ public class DeviceReplacementRequestRepository : IDeviceReplacementRequestRepos
                 if (platformValue.Length > 20) platformValue = platformValue[..20];
 
                 string? publicKey = request.NewDevicePublicKey;
-                string keyAlgorithm = string.IsNullOrWhiteSpace(request.NewDeviceKeyAlgorithm) ? "RS256" : request.NewDeviceKeyAlgorithm.Trim().ToUpperInvariant();
-                string thumbprint = string.IsNullOrWhiteSpace(request.NewDevicePublicKeyThumbprint)
-                    ? (string.IsNullOrWhiteSpace(publicKey) ? string.Empty : new DeviceSignatureVerifier().ComputeThumbprint(publicKey))
-                    : request.NewDevicePublicKeyThumbprint!;
+                string keyAlgorithm = string.IsNullOrWhiteSpace(request.NewDeviceKeyAlgorithm) ? string.Empty : request.NewDeviceKeyAlgorithm.Trim().ToUpperInvariant();
 
-                if (!string.IsNullOrWhiteSpace(publicKey) && !string.IsNullOrWhiteSpace(keyAlgorithm))
+                if (string.IsNullOrWhiteSpace(publicKey) || string.IsNullOrWhiteSpace(keyAlgorithm))
                 {
-                    var verifier = new DeviceSignatureVerifier();
-                    if (!verifier.IsValidPublicKey(publicKey, keyAlgorithm))
-                    {
-                        throw new InvalidOperationException("کلید عمومی یا الگوریتم دستگاه جدید نامعتبر است.");
-                    }
+                    throw new InvalidOperationException("کلید عمومی و الگوریتم دستگاه جدید الزامی است.");
                 }
+
+                var verifier = new DeviceSignatureVerifier();
+                if (!verifier.IsValidPublicKey(publicKey, keyAlgorithm))
+                {
+                    throw new InvalidOperationException("کلید عمومی یا الگوریتم دستگاه جدید نامعتبر است.");
+                }
+
+                string thumbprint = string.IsNullOrWhiteSpace(request.NewDevicePublicKeyThumbprint)
+                    ? verifier.ComputeThumbprint(publicKey)
+                    : request.NewDevicePublicKeyThumbprint!;
 
                 var identityDevice = new AriaHR.Modules.Identity.Domain.Entities.TrustedDevice
                 {
@@ -226,11 +249,6 @@ public class DeviceReplacementRequestRepository : IDeviceReplacementRequestRepos
                 await transaction.CommitAsync(cancellationToken);
             }
 
-            if (identityTransaction != null)
-            {
-                await identityTransaction.CommitAsync(cancellationToken);
-            }
-
             return request;
         }
         catch
@@ -240,18 +258,14 @@ public class DeviceReplacementRequestRepository : IDeviceReplacementRequestRepos
                 await transaction.RollbackAsync(cancellationToken);
             }
 
-            if (identityTransaction != null)
-            {
-                await identityTransaction.RollbackAsync(cancellationToken);
-            }
-
             throw;
         }
         finally
         {
-            if (identityTransaction != null)
+            if (transaction != null)
             {
-                await identityTransaction.DisposeAsync();
+                _identityDbContext?.Database.UseTransaction(null);
+                await transaction.DisposeAsync();
             }
         }
     }

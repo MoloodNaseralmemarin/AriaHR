@@ -18,6 +18,7 @@ public class EmployeeDto
     public string? ProfileImageUrl { get; set; }
     public DateTime CreatedAtUtc { get; set; }
     public Guid? CreatedByUserId { get; set; }
+    public List<EmployeeDeviceDto> Devices { get; set; } = new();
 
     public bool IsOnApprovedLeave { get; set; }
     public string? CurrentLeaveType { get; set; }

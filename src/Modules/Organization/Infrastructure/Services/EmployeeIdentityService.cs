@@ -343,6 +343,16 @@ public class EmployeeIdentityService : IEmployeeIdentityService
             .Where(u => userIds.Contains(u.Id) && !u.IsDeleted)
             .ToDictionaryAsync(u => u.Id, cancellationToken);
 
+        var employeeIds = employees.Select(e => e.Id).Distinct().ToList();
+        var trustedDevices = await _identityDbContext.TrustedDevices
+            .AsNoTracking()
+            .Where(d => !d.IsDeleted && d.OrganizationId == organizationId && employeeIds.Contains(d.EmployeeId))
+            .ToListAsync(cancellationToken);
+
+        var devicesByEmployee = trustedDevices
+            .GroupBy(d => d.EmployeeId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(d => d.CreatedAtUtc).ToList());
+
         Dictionary<Guid, ApprovedLeaveInfoDto> leaveStatuses = new();
         if (_leaveLookupService != null)
         {
@@ -355,6 +365,17 @@ public class EmployeeIdentityService : IEmployeeIdentityService
         {
             users.TryGetValue(employee.UserId, out var user);
             leaveStatuses.TryGetValue(employee.Id, out var leaveInfo);
+
+            var employeeDevices = devicesByEmployee.TryGetValue(employee.Id, out var devs)
+                ? devs.Select(d => new EmployeeDeviceDto
+                {
+                    DeviceName = d.DeviceName,
+                    DeviceType = d.Platform,
+                    Status = d.Status,
+                    RegisteredAtUtc = d.CreatedAtUtc,
+                    RevokedAtUtc = d.RevokedAtUtc
+                }).ToList()
+                : new List<EmployeeDeviceDto>();
 
             result.Add(new EmployeeDto
             {
@@ -376,6 +397,7 @@ public class EmployeeIdentityService : IEmployeeIdentityService
                     : null,
                 CreatedAtUtc = employee.CreatedAtUtc,
                 CreatedByUserId = employee.CreatedByUserId,
+                Devices = employeeDevices,
                 IsOnApprovedLeave = leaveInfo?.IsOnApprovedLeave ?? false,
                 CurrentLeaveType = leaveInfo?.LeaveType,
                 LeaveStartTime = leaveInfo?.StartTime,
@@ -458,6 +480,21 @@ public class EmployeeIdentityService : IEmployeeIdentityService
             .AsNoTracking()
             .FirstOrDefaultAsync(u => u.Id == employee.UserId && !u.IsDeleted, cancellationToken);
 
+        var trustedDevices = await _identityDbContext.TrustedDevices
+            .AsNoTracking()
+            .Where(d => !d.IsDeleted && d.OrganizationId == employee.OrganizationId && d.EmployeeId == employeeId)
+            .OrderByDescending(d => d.CreatedAtUtc)
+            .ToListAsync(cancellationToken);
+
+        var employeeDevices = trustedDevices.Select(d => new EmployeeDeviceDto
+        {
+            DeviceName = d.DeviceName,
+            DeviceType = d.Platform,
+            Status = d.Status,
+            RegisteredAtUtc = d.CreatedAtUtc,
+            RevokedAtUtc = d.RevokedAtUtc
+        }).ToList();
+
         return new EmployeeDto
         {
             Id = employee.Id,
@@ -477,7 +514,8 @@ public class EmployeeIdentityService : IEmployeeIdentityService
                 ? $"/api/organizations/employees/{employee.Id}/profile-image"
                 : null,
             CreatedAtUtc = employee.CreatedAtUtc,
-            CreatedByUserId = employee.CreatedByUserId
+            CreatedByUserId = employee.CreatedByUserId,
+            Devices = employeeDevices
         };
     }
 

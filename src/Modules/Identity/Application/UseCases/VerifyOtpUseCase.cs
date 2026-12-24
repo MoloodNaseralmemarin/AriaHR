@@ -25,6 +25,8 @@ public class VerifyOtpUseCase
     private readonly IRefreshTokenRepository? _refreshTokenRepository;
     private readonly IEmployeeLookupService? _employeeLookupService;
     private readonly ITrustedDeviceService? _trustedDeviceService;
+    private readonly ITrustedDeviceRepository? _identityDeviceRepository;
+    private readonly RegisterTrustedDeviceUseCase? _registerTrustedDeviceUseCase;
 
     public VerifyOtpUseCase(
         IUserRepository userRepository,
@@ -34,7 +36,9 @@ public class VerifyOtpUseCase
         IOptions<OtpOptions> otpOptions,
         IRefreshTokenRepository? refreshTokenRepository = null,
         IEmployeeLookupService? employeeLookupService = null,
-        ITrustedDeviceService? trustedDeviceService = null)
+        ITrustedDeviceService? trustedDeviceService = null,
+        ITrustedDeviceRepository? identityDeviceRepository = null,
+        RegisterTrustedDeviceUseCase? registerTrustedDeviceUseCase = null)
     {
         _userRepository = userRepository;
         _otpCodeRepository = otpCodeRepository;
@@ -44,6 +48,8 @@ public class VerifyOtpUseCase
         _refreshTokenRepository = refreshTokenRepository;
         _employeeLookupService = employeeLookupService;
         _trustedDeviceService = trustedDeviceService;
+        _identityDeviceRepository = identityDeviceRepository;
+        _registerTrustedDeviceUseCase = registerTrustedDeviceUseCase;
     }
 
     public async Task<VerifyOtpResult> ExecuteAsync(VerifyOtpRequest request, CancellationToken cancellationToken = default, string? clientIp = null)
@@ -98,46 +104,61 @@ public class VerifyOtpUseCase
         var roles = await _userRoleRepository.GetRolesByUserIdAsync(user.Id, cancellationToken);
         var roleNames = roles.Select(r => r.Name).ToList();
 
-        // First login: automatically register the device used for login.
+        // First login: register the first trusted device in the authoritative Identity store.
         // Registration only happens when no active trusted device exists; an existing device is never
-        // silently replaced by logging in from another device.
-        if (!string.IsNullOrWhiteSpace(request.DeviceId) && _trustedDeviceService != null)
+        // silently replaced by logging in from another device. Attendance auto-binding remains a fallback.
+        if (!string.IsNullOrWhiteSpace(request.DeviceId) && _employeeLookupService != null)
         {
-            try
+            var details = await _employeeLookupService.GetEmployeeDetailsByUserIdAsync(user.Id, cancellationToken);
+            if (details.HasValue)
             {
-                Guid? employeeId = null;
-                if (_employeeLookupService != null)
+                var employeeId = details.Value.EmployeeId;
+                var organizationId = details.Value.OrganizationId;
+
+                bool hasActiveDevice = false;
+                if (_identityDeviceRepository != null)
                 {
-                    var details = await _employeeLookupService.GetEmployeeDetailsByUserIdAsync(user.Id, cancellationToken);
-                    if (details.HasValue)
-                    {
-                        employeeId = details.Value.EmployeeId;
-                    }
+                    var existing = await _identityDeviceRepository.GetActiveByEmployeeAsync(organizationId, employeeId, cancellationToken);
+                    hasActiveDevice = existing != null;
+                }
+                else if (_trustedDeviceService != null)
+                {
+                    var existing = await _trustedDeviceService.GetActiveDeviceAsync(employeeId, cancellationToken);
+                    hasActiveDevice = existing != null;
                 }
 
-                if (employeeId.HasValue)
+                if (!hasActiveDevice)
                 {
-                    try
+                    string platformValue = string.IsNullOrWhiteSpace(request.Platform) ? "unknown" : request.Platform.Trim();
+                    string? deviceNameValue = string.IsNullOrWhiteSpace(request.DeviceName)
+                        ? (string.IsNullOrWhiteSpace(request.DeviceInfo) ? null : request.DeviceInfo.Trim())
+                        : request.DeviceName.Trim();
+
+                    if (_identityDeviceRepository != null && _registerTrustedDeviceUseCase != null &&
+                        !string.IsNullOrWhiteSpace(request.PublicKey) && !string.IsNullOrWhiteSpace(request.KeyAlgorithm))
                     {
-                        await _trustedDeviceService.RegisterDeviceAsync(employeeId.Value, request.DeviceId, cancellationToken);
+                        await _registerTrustedDeviceUseCase.ExecuteAsync(
+                            user.Id,
+                            employeeId,
+                            organizationId,
+                            request.DeviceId,
+                            platformValue,
+                            request.PublicKey.Trim(),
+                            request.KeyAlgorithm.Trim().ToUpperInvariant(),
+                            deviceNameValue,
+                            cancellationToken);
                     }
-                    catch (InvalidOperationException)
+                    else if (_trustedDeviceService != null)
                     {
-                        // Already has an active trusted device; do not replace.
+                        await _trustedDeviceService.RegisterDeviceAsync(employeeId, request.DeviceId, cancellationToken);
                     }
                 }
-            }
-            catch
-            {
-                // Do not block login on device registration failure.
             }
         }
 
         string accessToken = _tokenService.GenerateAccessToken(user, roleNames);
         var expiresAt = DateTime.UtcNow.AddMinutes(_tokenService.AccessTokenExpirationMinutes);
 
-        // Issue a refresh token for the new session so the client can renew the
-        // access token without forcing the user to log in again.
         string? refreshToken = null;
         DateTime? refreshTokenExpiresAt = null;
         if (_refreshTokenRepository != null)

@@ -18,19 +18,22 @@ public class SubmitDeviceReplacementRequest : ISubmitDeviceReplacementRequestUse
     private readonly IEmployeeLookupService _employeeLookupService;
     private readonly ICurrentUserService _currentUserService;
     private readonly AriaHR.Modules.Identity.Application.Services.IDeviceSignatureVerifier? _deviceSignatureVerifier;
+    private readonly AriaHR.Modules.Identity.Application.Repositories.ITrustedDeviceRepository? _identityDeviceRepository;
 
     public SubmitDeviceReplacementRequest(
         IDeviceReplacementRequestRepository repository,
         ITrustedDeviceService trustedDeviceService,
         IEmployeeLookupService employeeLookupService,
         ICurrentUserService currentUserService,
-        AriaHR.Modules.Identity.Application.Services.IDeviceSignatureVerifier? deviceSignatureVerifier = null)
+        AriaHR.Modules.Identity.Application.Services.IDeviceSignatureVerifier? deviceSignatureVerifier = null,
+        AriaHR.Modules.Identity.Application.Repositories.ITrustedDeviceRepository? identityDeviceRepository = null)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _trustedDeviceService = trustedDeviceService ?? throw new ArgumentNullException(nameof(trustedDeviceService));
         _employeeLookupService = employeeLookupService ?? throw new ArgumentNullException(nameof(employeeLookupService));
         _currentUserService = currentUserService ?? throw new ArgumentNullException(nameof(currentUserService));
         _deviceSignatureVerifier = deviceSignatureVerifier;
+        _identityDeviceRepository = identityDeviceRepository;
     }
 
     public async Task<DeviceReplacementRequestDto> ExecuteAsync(
@@ -62,11 +65,24 @@ public class SubmitDeviceReplacementRequest : ISubmitDeviceReplacementRequestUse
 
         var (employeeId, organizationId) = employeeDetails.Value;
 
-        // Check if employee already has an active trusted device
-        var activeDevice = await _trustedDeviceService.GetActiveDeviceAsync(employeeId, cancellationToken);
-        if (activeDevice == null)
+        Guid oldDeviceId;
+        if (_identityDeviceRepository != null)
         {
-            throw new InvalidOperationException("برای این کارمند دستگاه ثبت‌شده‌ای وجود ندارد. ابتدا دستگاه اولیه را ثبت کنید.");
+            var identityActive = await _identityDeviceRepository.GetActiveByEmployeeAsync(organizationId, employeeId, cancellationToken);
+            if (identityActive == null)
+            {
+                throw new InvalidOperationException("برای این کارمند دستگاه ثبت‌شده‌ای وجود ندارد. ابتدا دستگاه اولیه را ثبت کنید.");
+            }
+            oldDeviceId = identityActive.Id;
+        }
+        else
+        {
+            var activeDevice = await _trustedDeviceService.GetActiveDeviceAsync(employeeId, cancellationToken);
+            if (activeDevice == null)
+            {
+                throw new InvalidOperationException("برای این کارمند دستگاه ثبت‌شده‌ای وجود ندارد. ابتدا دستگاه اولیه را ثبت کنید.");
+            }
+            oldDeviceId = activeDevice.Id;
         }
 
         // Check if employee already has a pending replacement request
@@ -76,32 +92,32 @@ public class SubmitDeviceReplacementRequest : ISubmitDeviceReplacementRequestUse
             throw new InvalidOperationException("شما در حال حاضر یک درخواست تغییر دستگاه در انتظار تایید دارید. لطفاً ابتدا وضعیت درخواست فعلی را بررسی کنید.");
         }
 
+        // Public key and algorithm are required for replacement.
         string? newPublicKey = string.IsNullOrWhiteSpace(request.NewDevicePublicKey) ? null : request.NewDevicePublicKey.Trim();
         string? newKeyAlgorithm = string.IsNullOrWhiteSpace(request.NewDeviceKeyAlgorithm) ? null : request.NewDeviceKeyAlgorithm.Trim().ToUpperInvariant();
 
-        if (newPublicKey != null || newKeyAlgorithm != null)
+        if (string.IsNullOrWhiteSpace(newPublicKey) || string.IsNullOrWhiteSpace(newKeyAlgorithm))
         {
-            if (newPublicKey == null || newKeyAlgorithm == null)
-            {
-                throw new InvalidOperationException("کلید عمومی و الگوریتم دستگاه جدید الزامی است.");
-            }
-
-            if (_deviceSignatureVerifier != null &&
-                !_deviceSignatureVerifier.IsValidPublicKey(newPublicKey, newKeyAlgorithm))
-            {
-                throw new InvalidOperationException("کلید عمومی یا الگوریتم دستگاه جدید نامعتبر است.");
-            }
+            throw new InvalidOperationException("کلید عمومی و الگوریتم دستگاه جدید الزامی است.");
         }
+
+        if (_deviceSignatureVerifier != null && !_deviceSignatureVerifier.IsValidPublicKey(newPublicKey, newKeyAlgorithm))
+        {
+            throw new InvalidOperationException("کلید عمومی یا الگوریتم دستگاه جدید نامعتبر است.");
+        }
+
+        using var sha = System.Security.Cryptography.SHA256.Create();
+        string thumbprint = Convert.ToHexString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(newPublicKey.Trim()))).ToLowerInvariant();
 
         // Create the replacement request
         var replacementRequest = new DeviceReplacementRequest
         {
             EmployeeId = employeeId,
-            OldTrustedDeviceId = activeDevice.Id,
+            OldTrustedDeviceId = oldDeviceId,
             NewDeviceId = request.NewDeviceId,
             NewDevicePublicKey = newPublicKey,
             NewDeviceKeyAlgorithm = newKeyAlgorithm,
-            NewDevicePublicKeyThumbprint = null,
+            NewDevicePublicKeyThumbprint = thumbprint,
             NewDeviceIdentifierHash = AriaHR.Modules.Identity.Application.Services.DeviceIdentifierHasher.IsValid(request.NewDeviceId) ? AriaHR.Modules.Identity.Application.Services.DeviceIdentifierHasher.Hash(request.NewDeviceId) : null,
             NewDevicePlatform = string.IsNullOrWhiteSpace(request.NewDevicePlatform) ? "unknown" : request.NewDevicePlatform.Trim(),
             NewDeviceName = string.IsNullOrWhiteSpace(request.NewDeviceName) ? null : request.NewDeviceName.Trim(),
@@ -134,7 +150,9 @@ public class SubmitDeviceReplacementRequest : ISubmitDeviceReplacementRequestUse
             RejectedAtUtc = request.RejectedAtUtc,
             CancelledAtUtc = request.CancelledAtUtc,
             CreatedAtUtc = request.CreatedAtUtc,
-            OrganizationId = request.OrganizationId
+            OrganizationId = request.OrganizationId,
+            NewDeviceName = request.NewDeviceName,
+            NewDevicePlatform = request.NewDevicePlatform
         };
     }
 }
