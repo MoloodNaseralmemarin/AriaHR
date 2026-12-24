@@ -98,38 +98,38 @@ public class VerifyOtpUseCase
         var roles = await _userRoleRepository.GetRolesByUserIdAsync(user.Id, cancellationToken);
         var roleNames = roles.Select(r => r.Name).ToList();
 
-        // First login: register the first trusted device in the authoritative Identity store.
-        // Registration only happens when no active trusted device exists; an existing device is never
-        // silently replaced by logging in from another device. Attendance auto-binding remains a fallback.
-        if (!string.IsNullOrWhiteSpace(request.DeviceId) && _employeeLookupService != null)
+        // Employee first login must bind its first trusted device before tokens are issued.
+        // Never silently complete an employee login when device creation failed or device fields are missing.
+        if (roleNames.Contains("Employee", StringComparer.OrdinalIgnoreCase) && _employeeLookupService != null)
         {
             var details = await _employeeLookupService.GetEmployeeDetailsByUserIdAsync(user.Id, cancellationToken);
-            if (details.HasValue)
+            if (!details.HasValue)
             {
-                var employeeId = details.Value.EmployeeId;
-                var organizationId = details.Value.OrganizationId;
+                return new VerifyOtpResult(false, "پروفایل فعال کارمند برای این حساب پیدا نشد.", ErrorType: "EMPLOYEE_PROFILE_NOT_FOUND");
+            }
 
-                bool hasActiveDevice = false;
-                if (_identityDeviceRepository != null)
+            var employeeId = details.Value.EmployeeId;
+            var organizationId = details.Value.OrganizationId;
+            var activeIdentityDevice = _identityDeviceRepository == null
+                ? null
+                : await _identityDeviceRepository.GetActiveByEmployeeAsync(organizationId, employeeId, cancellationToken);
+
+            if (activeIdentityDevice == null)
+            {
+                if (string.IsNullOrWhiteSpace(request.DeviceId))
                 {
-                    var existing = await _identityDeviceRepository.GetActiveByEmployeeAsync(organizationId, employeeId, cancellationToken);
-                    hasActiveDevice = existing != null;
+                    return new VerifyOtpResult(false, "اطلاعات دستگاه برای اولین ورود الزامی است. لطفاً صفحه را تازه‌سازی و دوباره تلاش کنید.", ErrorType: "DEVICE_REQUIRED");
                 }
-                else if (_trustedDeviceService != null)
-                {
-                    var existing = await _trustedDeviceService.GetActiveDeviceAsync(employeeId, cancellationToken);
-                    hasActiveDevice = existing != null;
-                }
 
-                if (!hasActiveDevice)
-                {
-                    string platformValue = string.IsNullOrWhiteSpace(request.Platform) ? "unknown" : request.Platform.Trim();
-                    string? deviceNameValue = string.IsNullOrWhiteSpace(request.DeviceName)
-                        ? (string.IsNullOrWhiteSpace(request.DeviceInfo) ? null : request.DeviceInfo.Trim())
-                        : request.DeviceName.Trim();
+                string platformValue = string.IsNullOrWhiteSpace(request.Platform) ? "unknown" : request.Platform.Trim();
+                string? deviceNameValue = string.IsNullOrWhiteSpace(request.DeviceName)
+                    ? (string.IsNullOrWhiteSpace(request.DeviceInfo) ? null : request.DeviceInfo.Trim())
+                    : request.DeviceName.Trim();
 
-                    if (_identityDeviceRepository != null && _registerTrustedDeviceUseCase != null &&
-                        !string.IsNullOrWhiteSpace(request.PublicKey) && !string.IsNullOrWhiteSpace(request.KeyAlgorithm))
+                if (_identityDeviceRepository != null && _registerTrustedDeviceUseCase != null &&
+                    !string.IsNullOrWhiteSpace(request.PublicKey) && !string.IsNullOrWhiteSpace(request.KeyAlgorithm))
+                {
+                    try
                     {
                         await _registerTrustedDeviceUseCase.ExecuteAsync(
                             user.Id,
@@ -142,17 +142,27 @@ public class VerifyOtpUseCase
                             deviceNameValue,
                             cancellationToken);
                     }
-                    else if (_trustedDeviceService != null)
+                    catch (ArgumentException ex)
                     {
-                        // Older clients send only DeviceId and use the legacy Organization store.
-                        // Check that store before registering so a device created on the first login
-                        // does not cause every subsequent login to throw "already has an active device".
-                        var legacyActiveDevice = await _trustedDeviceService.GetActiveDeviceAsync(employeeId, cancellationToken);
-                        if (legacyActiveDevice == null)
-                        {
-                            await _trustedDeviceService.RegisterDeviceAsync(employeeId, request.DeviceId, cancellationToken);
-                        }
+                        return new VerifyOtpResult(false, ex.Message, ErrorType: "DEVICE_REGISTRATION_INVALID");
                     }
+                    catch (InvalidOperationException ex)
+                    {
+                        return new VerifyOtpResult(false, ex.Message, ErrorType: "DEVICE_REGISTRATION_FAILED");
+                    }
+                }
+                else if (_trustedDeviceService != null)
+                {
+                    // Compatibility path for clients that predate public-key device registration.
+                    var legacyActiveDevice = await _trustedDeviceService.GetActiveDeviceAsync(employeeId, cancellationToken);
+                    if (legacyActiveDevice == null)
+                    {
+                        await _trustedDeviceService.RegisterDeviceAsync(employeeId, request.DeviceId, cancellationToken);
+                    }
+                }
+                else
+                {
+                    return new VerifyOtpResult(false, "سرویس ثبت دستگاه معتمد در دسترس نیست.", ErrorType: "DEVICE_REGISTRATION_UNAVAILABLE");
                 }
             }
         }
