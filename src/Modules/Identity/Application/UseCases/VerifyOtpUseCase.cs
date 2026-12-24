@@ -157,14 +157,6 @@ public class VerifyOtpUseCase
             }
         }
 
-        // Consume the OTP only after trusted-device handling succeeds. If device persistence
-        // fails, the user can retry with the same code instead of being locked out.
-        otpCode.IsUsed = true;
-        await _otpCodeRepository.UpdateAsync(otpCode, cancellationToken);
-
-        user.LastLoginAt = DateTime.UtcNow;
-        await _userRepository.UpdateAsync(user, cancellationToken);
-
         string accessToken = _tokenService.GenerateAccessToken(user, roleNames);
         var expiresAt = DateTime.UtcNow.AddMinutes(_tokenService.AccessTokenExpirationMinutes);
 
@@ -189,6 +181,14 @@ public class VerifyOtpUseCase
 
             refreshTokenExpiresAt = refreshExpires;
         }
+
+        // Consume the OTP after device registration and refresh-token persistence succeed.
+        // A failed device or refresh-token write must not burn the user's verification code.
+        otpCode.IsUsed = true;
+        await _otpCodeRepository.UpdateAsync(otpCode, cancellationToken);
+
+        user.LastLoginAt = DateTime.UtcNow;
+        await _userRepository.UpdateAsync(user, cancellationToken);
 
         var userDto = new UserResponse(
             user.Id,
