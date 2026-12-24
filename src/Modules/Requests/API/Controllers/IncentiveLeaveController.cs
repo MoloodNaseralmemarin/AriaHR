@@ -69,7 +69,6 @@ public class IncentiveLeaveController : ControllerBase
     private Guid UserId => _currentUserService.UserId;
     private Guid OrgId => _currentUserService.OrganizationId ?? Guid.Empty;
     private bool IsSystemAdmin => _currentUserService.IsInRole("SystemAdmin");
-    private bool IsCenterManager => _currentUserService.IsInRole("CenterManager");
     private bool IsEmployee => _currentUserService.IsInRole("Employee");
 
     private Task<(Guid EmployeeId, Guid OrganizationId)?> GetEmployeeContextAsync(CancellationToken ct)
