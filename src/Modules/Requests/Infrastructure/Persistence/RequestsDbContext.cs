@@ -20,6 +20,12 @@ public sealed class RequestsDbContext : DbContext
     public DbSet<LeaveRequest> LeaveRequests =>
         Set<LeaveRequest>();
 
+    public DbSet<IncentiveLeaveEntitlement> IncentiveLeaveEntitlements =>
+        Set<IncentiveLeaveEntitlement>();
+
+    public DbSet<IncentiveLeaveUsage> IncentiveLeaveUsages =>
+        Set<IncentiveLeaveUsage>();
+
     public DbSet<MissionRequest> MissionRequests =>
         Set<MissionRequest>();
 
