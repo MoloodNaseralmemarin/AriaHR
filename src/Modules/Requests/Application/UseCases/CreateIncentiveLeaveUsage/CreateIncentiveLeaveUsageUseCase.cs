@@ -34,6 +34,14 @@ public class CreateIncentiveLeaveUsageUseCase : ICreateIncentiveLeaveUsageUseCas
         if (!Enum.IsDefined(typeof(IncentiveLeaveUsageType), request.UsageType))
             throw new ArgumentException("نوع استفاده از مرخصی تشویقی معتبر نیست.", nameof(request.UsageType));
         if (request.Date == default) throw new ArgumentException("تاریخ استفاده الزامی است.", nameof(request.Date));
+        if (request.IdempotencyKey?.Trim().Length > 100)
+            throw new ArgumentException("شناسه یکتای درخواست نمی‌تواند بیش از ۱۰۰ کاراکتر باشد.", nameof(request.IdempotencyKey));
+        if (request.Reason?.Length > 500)
+            throw new ArgumentException("توضیحات نمی‌تواند بیش از ۵۰۰ کاراکتر باشد.", nameof(request.Reason));
+        if (request.StartTime.HasValue != request.EndTime.HasValue)
+            throw new ArgumentException("زمان شروع و پایان باید هم‌زمان وارد شوند.");
+        if (request.StartTime.HasValue && request.EndTime!.Value <= request.StartTime.Value)
+            throw new ArgumentException("زمان پایان باید بعد از زمان شروع باشد.");
 
         var employeeDetails = await _employeeLookupService.GetEmployeeDetailsByUserIdAsync(userId, cancellationToken);
         if (!employeeDetails.HasValue) throw new InvalidOperationException("اطلاعات پرسنلی کاربر یافت نشد.");
@@ -67,6 +75,18 @@ public class CreateIncentiveLeaveUsageUseCase : ICreateIncentiveLeaveUsageUseCas
                     var found = list.FirstOrDefault(u => u.IdempotencyKey == request.IdempotencyKey.Trim());
                     if (found != null)
                     {
+                        var normalizedReason = string.IsNullOrWhiteSpace(request.Reason) ? null : request.Reason.Trim();
+                        var samePayload =
+                            found.UsageType == request.UsageType &&
+                            found.Amount == request.Amount &&
+                            found.Date == request.Date &&
+                            found.StartTime == request.StartTime &&
+                            found.EndTime == request.EndTime &&
+                            string.Equals(found.Reason, normalizedReason, StringComparison.Ordinal);
+
+                        if (!samePayload)
+                            throw new InvalidOperationException("شناسه یکتای درخواست قبلاً با اطلاعات متفاوتی استفاده شده است.");
+
                         await _usageRepository.CommitTransactionAsync(cancellationToken);
                         return Map(found);
                     }
@@ -87,7 +107,8 @@ public class CreateIncentiveLeaveUsageUseCase : ICreateIncentiveLeaveUsageUseCas
 
             var (periodStart, periodEnd) = GetPeriodWindow(entitlement.Period, request.Date, entitlement.EffectiveStartDate);
 
-            decimal usedAmount = await _usageRepository.GetUsedAmountAsync(entitlement.Id, periodStart, periodEnd, cancellationToken);
+            // Pending requests reserve quota so multiple unreviewed requests cannot collectively exceed the allocation.
+            decimal usedAmount = await _usageRepository.GetReservedAmountAsync(entitlement.Id, periodStart, periodEnd, cancellationToken);
 
             // For pending requests, also consider pending full-day? Keep simple: check approved used
             if (autoApprove)
