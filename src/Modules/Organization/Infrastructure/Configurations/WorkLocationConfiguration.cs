@@ -32,7 +32,9 @@ public sealed class WorkLocationConfiguration : IEntityTypeConfiguration<WorkLoc
 
         builder.Property(x => x.AttendanceVerificationMode)
             .HasConversion<int>()
-            .HasDefaultValue(AriaHR.Shared.Enums.AttendanceMethod.GpsOnly);
+            .HasDefaultValue(AriaHR.Shared.Enums.AttendanceMethod.GpsOnly)
+            // Zero is intentionally invalid; treat it as "not supplied" so SQL Server's default is applied.
+            .HasSentinel((AriaHR.Shared.Enums.AttendanceMethod)0);
 
         builder.HasIndex(x => x.OrganizationId);
 

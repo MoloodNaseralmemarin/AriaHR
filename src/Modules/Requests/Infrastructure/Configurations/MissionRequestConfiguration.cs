@@ -16,6 +16,9 @@ public sealed class MissionRequestConfiguration : IEntityTypeConfiguration<Missi
         builder.Property(x => x.Status)
             .IsRequired();
 
+        builder.Property(x => x.EstimatedCost)
+            .HasPrecision(18, 2);
+
         builder.HasMany(x => x.MissionLocationLogs)
             .WithOne(x => x.MissionRequest)
             .HasForeignKey(x => x.MissionRequestId)

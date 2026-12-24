@@ -11,6 +11,7 @@ using AriaHR.Modules.Organization.Infrastructure.Repositories;
 using AriaHR.Modules.Organization.Infrastructure.Security;
 using AriaHR.Shared.Enums;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -346,5 +347,41 @@ public class WorkLocationAttendanceVerificationModeTests
 
         Assert.Equal("QR_CODE_AND_GPS", dto.AttendanceVerificationMode);
         Assert.True(dto.QrCodeRequired);
+    }
+
+    [Fact]
+    public async Task DatabaseDefault_IsAppliedWhenAttendanceModeHasUnsetSentinel()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+
+        var options = new DbContextOptionsBuilder<OrganizationDbContext>()
+            .UseSqlite(connection)
+            .Options;
+
+        await using var db = new OrganizationDbContext(options);
+        await db.Database.EnsureCreatedAsync();
+
+        var organizationId = await SeedOrganizationAsync(db);
+        var workLocation = new AriaHR.Modules.Organization.Domain.Entities.WorkLocation
+        {
+            OrganizationId = organizationId,
+            Name = "Sentinel Test Site",
+            Latitude = 35.689200m,
+            Longitude = 51.389000m,
+            AllowedRadiusInMeters = 25m,
+            IsActive = true,
+            AttendanceVerificationMode = (AttendanceMethod)0
+        };
+
+        db.WorkLocations.Add(workLocation);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var persisted = await db.WorkLocations
+            .AsNoTracking()
+            .SingleAsync(x => x.Id == workLocation.Id);
+
+        Assert.Equal(AttendanceMethod.GpsOnly, persisted.AttendanceVerificationMode);
     }
 }

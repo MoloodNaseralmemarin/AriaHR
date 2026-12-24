@@ -9,5 +9,14 @@ public sealed class LeaveBalanceConfiguration : IEntityTypeConfiguration<LeaveBa
     public void Configure(EntityTypeBuilder<LeaveBalance> builder)
     {
         builder.HasKey(x => x.Id);
+
+        builder.Property(x => x.TotalDays)
+            .HasPrecision(18, 2);
+
+        builder.Property(x => x.UsedDays)
+            .HasPrecision(18, 2);
+
+        builder.Property(x => x.RemainingDays)
+            .HasPrecision(18, 2);
     }
 }

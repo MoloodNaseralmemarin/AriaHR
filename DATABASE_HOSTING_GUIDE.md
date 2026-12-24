@@ -213,3 +213,36 @@ All modules configure their EF Core `DbContext` instances (`AttendanceDbContext`
    - [x] `.gitignore` ignores local files (`appsettings.Development.json` is template only; `appsettings.Local.json`, `appsettings.*.local.json`, and `.env` files are excluded).
    - [x] Application fails fast if `DefaultConnection` is absent in Production.
    - [x] Production environment cannot accidentally fall back to local development database.
+
+
+## 8. ASP.NET Core DataProtection Keys (Production)
+
+Production must persist DataProtection keys outside the publish directory. AriaHR uses Windows DPAPI (machine scope) when hosted on Windows/IIS.
+
+By default, the application uses:
+
+```text
+C:\\ProgramData\\AriaHR\\DataProtection-Keys
+```
+
+You can override this location with the environment variable:
+
+```text
+DataProtection__KeysPath
+```
+
+Before starting/recycling the site:
+
+1. Create the directory on the IIS server.
+2. Grant **Modify** permission to the site's actual application-pool identity (replace the pool name):
+
+```powershell
+New-Item -ItemType Directory -Force "C:\\ProgramData\\AriaHR\\DataProtection-Keys"
+icacls "C:\\ProgramData\\AriaHR\\DataProtection-Keys" /grant "IIS AppPool\\YOUR_APP_POOL_NAME:(OI)(CI)M"
+```
+
+3. Keep this directory across deployments and application-pool recycles. Never delete or regenerate existing keys during a normal deployment; doing so can invalidate previously protected payloads.
+4. Back up the directory securely. Machine-scope DPAPI protection is tied to the Windows machine; plan key migration deliberately before moving the application to another server.
+5. The application checks that the directory is writable at startup and fails fast if it is not. This prevents silently falling back to ephemeral keys in Production.
+
+Do not place this directory under the website's public/static files or inside the deployment/publish folder. Restrict access to the application-pool identity and authorized server administrators only.

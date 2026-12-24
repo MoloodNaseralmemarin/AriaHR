@@ -34,6 +34,7 @@ using AriaHR.API.Health;
 using AriaHR.API.Infrastructure;
 
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
@@ -57,6 +58,62 @@ var environment = builder.Environment;
 // =====================================================
 // 2. COMMON SERVICES
 // =====================================================
+
+// =====================================================
+// 2.1. DATA PROTECTION KEY PERSISTENCE
+// =====================================================
+
+var dataProtectionBuilder = builder.Services
+    .AddDataProtection()
+    .SetApplicationName("AriaHR");
+
+if (environment.IsProduction())
+{
+    if (!OperatingSystem.IsWindows())
+    {
+        throw new InvalidOperationException(
+            "Production DataProtection key protection currently requires Windows DPAPI. " +
+            "Configure a certificate-based key encryptor before hosting on a non-Windows platform.");
+    }
+
+    var dataProtectionKeysPath =
+        configuration["DataProtection:KeysPath"];
+
+    if (string.IsNullOrWhiteSpace(dataProtectionKeysPath))
+    {
+        dataProtectionKeysPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "AriaHR",
+            "DataProtection-Keys");
+    }
+
+    Directory.CreateDirectory(dataProtectionKeysPath);
+
+    var writeProbePath = Path.Combine(
+        dataProtectionKeysPath,
+        $".ariahr-write-check-{Guid.NewGuid():N}");
+
+    try
+    {
+        await File.WriteAllTextAsync(
+            writeProbePath,
+            "AriaHR DataProtection storage verification.");
+
+        File.Delete(writeProbePath);
+    }
+    catch (Exception exception)
+    {
+        throw new InvalidOperationException(
+            $"The application cannot write to the DataProtection key directory '{dataProtectionKeysPath}'. " +
+            "Grant Modify permission to the IIS application pool identity.",
+            exception);
+    }
+
+    dataProtectionBuilder
+        .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath))
+        .ProtectKeysWithDpapi(protectToLocalMachine: true);
+}
+
 
 builder.Services.AddHttpContextAccessor();
 
