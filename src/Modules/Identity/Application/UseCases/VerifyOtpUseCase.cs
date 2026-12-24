@@ -95,12 +95,6 @@ public class VerifyOtpUseCase
             return new VerifyOtpResult(false, "کد تایید اشتباه است.", ErrorType: "INVALID_CODE");
         }
 
-        otpCode.IsUsed = true;
-        await _otpCodeRepository.UpdateAsync(otpCode, cancellationToken);
-
-        user.LastLoginAt = DateTime.UtcNow;
-        await _userRepository.UpdateAsync(user, cancellationToken);
-
         var roles = await _userRoleRepository.GetRolesByUserIdAsync(user.Id, cancellationToken);
         var roleNames = roles.Select(r => r.Name).ToList();
 
@@ -150,7 +144,14 @@ public class VerifyOtpUseCase
                     }
                     else if (_trustedDeviceService != null)
                     {
-                        await _trustedDeviceService.RegisterDeviceAsync(employeeId, request.DeviceId, cancellationToken);
+                        // Older clients send only DeviceId and use the legacy Organization store.
+                        // Check that store before registering so a device created on the first login
+                        // does not cause every subsequent login to throw "already has an active device".
+                        var legacyActiveDevice = await _trustedDeviceService.GetActiveDeviceAsync(employeeId, cancellationToken);
+                        if (legacyActiveDevice == null)
+                        {
+                            await _trustedDeviceService.RegisterDeviceAsync(employeeId, request.DeviceId, cancellationToken);
+                        }
                     }
                 }
             }
@@ -180,6 +181,14 @@ public class VerifyOtpUseCase
 
             refreshTokenExpiresAt = refreshExpires;
         }
+
+        // Consume the OTP after device registration and refresh-token persistence succeed.
+        // A failed device or refresh-token write must not burn the user's verification code.
+        otpCode.IsUsed = true;
+        await _otpCodeRepository.UpdateAsync(otpCode, cancellationToken);
+
+        user.LastLoginAt = DateTime.UtcNow;
+        await _userRepository.UpdateAsync(user, cancellationToken);
 
         var userDto = new UserResponse(
             user.Id,
