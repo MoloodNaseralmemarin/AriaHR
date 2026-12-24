@@ -1,3 +1,4 @@
+using AriaHR.Modules.Requests.Domain.Entities;
 using AriaHR.Modules.Requests.Domain.Enums;
 using AriaHR.Modules.Requests.Infrastructure.Persistence;
 using AriaHR.Shared.Services;
@@ -28,6 +29,15 @@ public class LeaveLookupService : ILeaveLookupService
             .AsNoTracking()
             .Where(l => !l.IsDeleted && l.EmployeeId == employeeId && l.Status == RequestStatus.Approved && l.StartDate <= localDate && l.EndDate >= localDate)
             .ToListAsync(cancellationToken);
+
+        // Incentive leave full-day absence
+        bool hasIncentiveFullDay = await _dbContext.IncentiveLeaveUsages
+            .AsNoTracking()
+            .AnyAsync(u => !u.IsDeleted && u.EmployeeId == employeeId && u.Status == RequestStatus.Approved && u.UsageType == IncentiveLeaveUsageType.FullDayAbsence && u.Date == localDate, cancellationToken);
+        if (hasIncentiveFullDay)
+        {
+            return true;
+        }
 
         foreach (var leave in leaveRequests)
         {
@@ -61,6 +71,15 @@ public class LeaveLookupService : ILeaveLookupService
             .Select(l => l.EmployeeId)
             .Distinct()
             .ToListAsync(cancellationToken);
+
+        var incentiveIds = await _dbContext.IncentiveLeaveUsages
+            .AsNoTracking()
+            .Where(u => !u.IsDeleted && u.OrganizationId == organizationId && u.Status == RequestStatus.Approved && u.UsageType == IncentiveLeaveUsageType.FullDayAbsence && u.Date == localDate)
+            .Select(u => u.EmployeeId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        foreach (var id in incentiveIds) employeeIds.Add(id);
 
         return new HashSet<Guid>(employeeIds);
     }
@@ -122,6 +141,26 @@ public class LeaveLookupService : ILeaveLookupService
                     LeaveType: leaveType,
                     StartTime: startTime,
                     EndTime: endTime
+                );
+            }
+        }
+
+        var incentiveEmpIds = await _dbContext.IncentiveLeaveUsages
+            .AsNoTracking()
+            .Where(u => !u.IsDeleted && u.OrganizationId == organizationId && u.Status == RequestStatus.Approved && u.UsageType == IncentiveLeaveUsageType.FullDayAbsence && u.Date == localDate)
+            .Select(u => u.EmployeeId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        foreach (var empId in incentiveEmpIds)
+        {
+            if (!result.ContainsKey(empId))
+            {
+                result[empId] = new ApprovedLeaveInfoDto(
+                    IsOnApprovedLeave: true,
+                    LeaveType: "IncentiveFullDay",
+                    StartTime: null,
+                    EndTime: null
                 );
             }
         }
