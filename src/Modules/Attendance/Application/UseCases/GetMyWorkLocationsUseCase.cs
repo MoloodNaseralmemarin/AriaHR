@@ -1,6 +1,8 @@
 using AriaHR.Modules.Attendance.Application.DTOs;
+using AriaHR.Modules.Attendance.Application.Options;
 using AriaHR.Shared.Enums;
 using AriaHR.Shared.Services;
+using Microsoft.Extensions.Options;
 
 namespace AriaHR.Modules.Attendance.Application.UseCases;
 
@@ -15,15 +17,18 @@ public class GetMyWorkLocationsUseCase : IGetMyWorkLocationsUseCase
     private readonly ICurrentUserService _currentUserService;
     private readonly IEmployeeLookupService _employeeLookupService;
     private readonly IWorkLocationLookupService _workLocationLookupService;
+    private readonly GpsValidationOptions _gpsOptions;
 
     public GetMyWorkLocationsUseCase(
         ICurrentUserService currentUserService,
         IEmployeeLookupService employeeLookupService,
-        IWorkLocationLookupService workLocationLookupService)
+        IWorkLocationLookupService workLocationLookupService,
+        IOptions<GpsValidationOptions>? gpsOptions = null)
     {
         _currentUserService = currentUserService ?? throw new ArgumentNullException(nameof(currentUserService));
         _employeeLookupService = employeeLookupService ?? throw new ArgumentNullException(nameof(employeeLookupService));
         _workLocationLookupService = workLocationLookupService ?? throw new ArgumentNullException(nameof(workLocationLookupService));
+        _gpsOptions = gpsOptions?.Value ?? new GpsValidationOptions();
     }
 
     public async Task<IReadOnlyList<AvailableWorkLocationDto>> ExecuteAsync(CancellationToken cancellationToken = default)
@@ -59,6 +64,7 @@ public class GetMyWorkLocationsUseCase : IGetMyWorkLocationsUseCase
                 Latitude = location.Latitude,
                 Longitude = location.Longitude,
                 AllowedRadiusInMeters = location.AllowedRadiusInMeters,
+                MaxGpsAccuracyInMeters = _gpsOptions.MaxGpsAccuracyInMeters,
                 AttendanceVerificationMode = AttendanceVerificationModes.ToApiName(location.VerificationMode),
                 GpsRequired = true,
                 QrCodeRequired = location.VerificationMode == AttendanceMethod.GpsAndQr,

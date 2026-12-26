@@ -102,6 +102,17 @@ public class AttendanceAuthenticationService : IAttendanceAuthenticationService
                 BuildLocationData(workLocation, reading.AccuracyInMeters, geofence));
         }
 
+        // The measured position is near the boundary but the reported accuracy cannot prove that the
+        // employee is inside. This is not an outside-area error: the employee must retry with a better fix.
+        if (geofence.Outcome == GeofenceOutcome.Uncertain)
+        {
+            throw new AttendanceScanException(
+                AttendanceErrorCodes.LocationAccuracyInsufficient,
+                "دقت موقعیت مکانی برای تأیید حضور در محدوده مجاز کافی نیست. لطفاً در فضای باز قرار بگیرید، چند لحظه صبر کنید و دوباره تلاش کنید.",
+                400,
+                BuildLocationData(workLocation, reading.AccuracyInMeters, geofence));
+        }
+
         return new AttendanceAuthenticationResult(
             requiresQr ? AttendanceMethod.GpsAndQr : AttendanceMethod.GpsOnly,
             workLocation.Id,
@@ -340,8 +351,7 @@ public class AttendanceAuthenticationService : IAttendanceAuthenticationService
         return GeofenceEvaluator.Evaluate(
             distanceMeters,
             reading.AccuracyInMeters,
-            (double)workLocation.AllowedRadiusInMeters,
-            _gpsOptions.MaxAssumedUncertaintyMeters);
+            (double)workLocation.AllowedRadiusInMeters);
     }
 
     private static AttendanceScanData BuildLocationData(
@@ -356,8 +366,6 @@ public class AttendanceAuthenticationService : IAttendanceAuthenticationService
             AllowedRadiusInMeters = workLocation.AllowedRadiusInMeters,
             DistanceInMeters = geofence.HasValue ? ToMeters(geofence.Value.DistanceInMeters) : null,
             GpsAccuracyInMeters = gpsAccuracyInMeters,
-            EffectiveDistanceMeters = geofence.HasValue ? ToMeters(geofence.Value.EffectiveDistanceInMeters) : null,
-            UncertaintyCreditMeters = geofence?.UncertaintyCreditMeters,
             GeofenceOutcome = geofence?.Outcome.ToString()
         };
     }

@@ -20,17 +20,8 @@ public class AttendanceScanData
     public double? GpsAccuracyInMeters { get; set; }
 
     /// <summary>
-    /// Measured distance minus the bounded uncertainty credit. Additive; may be null on older code paths and replays.
-    /// </summary>
-    public decimal? EffectiveDistanceMeters { get; set; }
-
-    /// <summary>
-    /// The part of the reported accuracy that was actually applied (capped by MaxAssumedUncertaintyMeters).
-    /// </summary>
-    public double? UncertaintyCreditMeters { get; set; }
-
-    /// <summary>
-    /// One of Inside, UncertainInside or Outside. Additive; may be null on older code paths and replays.
+    /// One of Inside, Uncertain or Outside. Additive; may be null on older code paths and replays.
+    /// Uncertain means the reported GPS accuracy cannot prove that the reading is inside or outside.
     /// </summary>
     public string? GeofenceOutcome { get; set; }
 

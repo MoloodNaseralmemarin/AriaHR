@@ -266,12 +266,10 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
 
         // Coordinates are never logged; only the derived geofence facts are.
         _logger?.LogInformation(
-            "Attendance geofence evaluated: method={AttendanceMethod} distance={DistanceMeters:F1}m accuracy={AccuracyMeters:F1}m uncertaintyCredit={UncertaintyCreditMeters:F1}m effectiveDistance={EffectiveDistanceMeters:F1}m radius={AllowedRadiusMeters:F1}m outcome={GeofenceOutcome}",
+            "Attendance geofence evaluated: method={AttendanceMethod} distance={DistanceMeters:F1}m accuracy={AccuracyMeters:F1}m radius={AllowedRadiusMeters:F1}m outcome={GeofenceOutcome}",
             authentication.AttendanceMethod,
             authentication.Geofence.DistanceInMeters,
             authentication.GpsAccuracyInMeters,
-            authentication.Geofence.UncertaintyCreditMeters,
-            authentication.Geofence.EffectiveDistanceInMeters,
             authentication.AllowedRadiusInMeters,
             authentication.Geofence.Outcome);
 
@@ -547,8 +545,6 @@ public class ScanAttendanceUseCase : IScanAttendanceUseCase
             DistanceInMeters = ToMeters(authentication.DistanceInMeters),
             AllowedRadiusInMeters = authentication.AllowedRadiusInMeters,
             GpsAccuracyInMeters = authentication.GpsAccuracyInMeters,
-            EffectiveDistanceMeters = ToMeters(authentication.Geofence.EffectiveDistanceInMeters),
-            UncertaintyCreditMeters = authentication.Geofence.UncertaintyCreditMeters,
             GeofenceOutcome = authentication.Geofence.Outcome.ToString(),
             RegisteredAtUtc = action == CheckInAction ? record.CheckInTime : record.CheckOutTime,
             AttendanceStatus = record.Status,

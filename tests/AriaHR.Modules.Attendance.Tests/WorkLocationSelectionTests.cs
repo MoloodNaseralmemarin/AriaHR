@@ -145,7 +145,6 @@ public class WorkLocationSelectionTests
         var gpsOptions = Options.Create(new GpsValidationOptions
         {
             MaxGpsAccuracyInMeters = MaxGpsAccuracy,
-            MaxAssumedUncertaintyMeters = 20,
             MaxLocationAgeSeconds = 120,
             MaxFutureSkewSeconds = 30
         });
@@ -206,7 +205,7 @@ public class WorkLocationSelectionTests
     private static ScanAttendanceRequest ScanRequest(
         Guid? workLocationId,
         double distanceMeters = 2,
-        double accuracyMeters = 3,
+        double accuracyMeters = 2,
         string? qrToken = "signed-token",
         string? action = null,
         string? idempotencyKey = null,
@@ -232,7 +231,7 @@ public class WorkLocationSelectionTests
             WorkLocationId = workLocationId,
             Latitude = (double)(SiteLatitude + LatitudeOffsetFor(distanceMeters)),
             Longitude = (double)SiteLongitude,
-            Accuracy = 3,
+            Accuracy = 2,
             QRCodeToken = qrToken
         };
     }
@@ -359,7 +358,7 @@ public class WorkLocationSelectionTests
     {
         using var harness = CreateHarness();
 
-        var response = await harness.Scan.ExecuteAsync(ScanRequest(PrimaryLocationId, distanceMeters: 3, qrToken: null));
+        var response = await harness.Scan.ExecuteAsync(ScanRequest(PrimaryLocationId, distanceMeters: 3, accuracyMeters: 1, qrToken: null));
 
         Assert.True(response.Success);
         Assert.Equal("GpsOnly", response.Data!.AttendanceMethod);
@@ -690,7 +689,11 @@ public class WorkLocationSelectionTests
         AddLocation(harness.LocationLookup, ForeignLocationId, Guid.NewGuid(), AttendanceMethod.GpsOnly);
         var inactive = AddLocation(harness.LocationLookup, FarLocationId, harness.EmployeeLookup.OrganizationId, AttendanceMethod.GpsOnly, isActive: false);
 
-        var useCase = new GetMyWorkLocationsUseCase(harness.CurrentUser, harness.EmployeeLookup, harness.LocationLookup);
+        var useCase = new GetMyWorkLocationsUseCase(
+            harness.CurrentUser,
+            harness.EmployeeLookup,
+            harness.LocationLookup,
+            Options.Create(new GpsValidationOptions { MaxGpsAccuracyInMeters = MaxGpsAccuracy }));
 
         var locations = await useCase.ExecuteAsync();
 
@@ -708,6 +711,7 @@ public class WorkLocationSelectionTests
         Assert.True(qrSite.QrCodeRequired);
         Assert.True(qrSite.QrCodeEnabled);
         Assert.Equal(5m, qrSite.AllowedRadiusInMeters);
+        Assert.Equal(MaxGpsAccuracy, gpsOnly.MaxGpsAccuracyInMeters);
     }
 
     [Fact]

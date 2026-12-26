@@ -173,7 +173,6 @@ public class ScanAttendanceTests
 
     private static Harness CreateHarness(
         double maxGpsAccuracyMeters = 50,
-        double maxAssumedUncertaintyMeters = 20,
         decimal allowedRadiusMeters = AllowedRadiusMeters)
     {
         var db = GetInMemoryDbContext();
@@ -191,7 +190,6 @@ public class ScanAttendanceTests
         var gpsOptions = Options.Create(new GpsValidationOptions
         {
             MaxGpsAccuracyInMeters = maxGpsAccuracyMeters,
-            MaxAssumedUncertaintyMeters = maxAssumedUncertaintyMeters,
             MaxLocationAgeSeconds = 120,
             MaxFutureSkewSeconds = 30
         });
@@ -233,7 +231,7 @@ public class ScanAttendanceTests
 
     private static ScanAttendanceRequest BuildRequest(
         double distanceMeters = 3,
-        double accuracyMeters = 2,
+        double accuracyMeters = 1,
         DateTime? timestamp = null,
         string? idempotencyKey = null,
         string? action = null)
@@ -291,8 +289,8 @@ public class ScanAttendanceTests
     {
         using var harness = CreateHarness();
 
-        // 4.9 m inside a 5 m radius.
-        var response = await harness.UseCase.ExecuteAsync(BuildRequest(distanceMeters: 4.9));
+        // 4.9 m inside a 5 m radius with 0.05 m accuracy: worst case 4.95 m stays inside.
+        var response = await harness.UseCase.ExecuteAsync(BuildRequest(distanceMeters: 4.9, accuracyMeters: 0.05));
 
         Assert.True(response.Success);
         Assert.Equal("CheckIn", response.Data!.AttendanceAction);
@@ -564,23 +562,21 @@ public class ScanAttendanceTests
         Assert.Empty(await harness.Db.AttendanceRecords.ToListAsync());
     }
 
-    // Gate R1 — indoor case: 3 m from a 10 m location with a 30 m indoor fix. The accuracy is a
-    // measurement uncertainty, not a radius, so admission must not depend on the 10 m boundary.
+    // Gate R1 admits a 30 m indoor fix, but the three-way geofence decision cannot prove presence when
+    // the uncertainty interval crosses the 10 m boundary. The reading is rejected as accuracy insufficient.
     [Fact]
-    public async Task Scan_IndoorPoorAccuracy_WithinRadius_IsAccepted()
+    public async Task Scan_IndoorPoorAccuracy_WithinRadius_IsRejectedAsAccuracyInsufficient()
     {
         using var harness = CreateHarness(allowedRadiusMeters: 10m);
 
-        var response = await harness.UseCase.ExecuteAsync(BuildRequest(distanceMeters: 3, accuracyMeters: 30));
+        var ex = await Assert.ThrowsAsync<AttendanceScanException>(() =>
+            harness.UseCase.ExecuteAsync(BuildRequest(distanceMeters: 3, accuracyMeters: 30)));
 
-        Assert.True(response.Success);
-        Assert.Equal(AttendanceErrorCodes.AttendanceRegistered, response.Code);
-        Assert.Equal("Inside", response.Data!.GeofenceOutcome);
-        Assert.Equal(30, response.Data.GpsAccuracyInMeters);
-        Assert.Equal(10m, response.Data.AllowedRadiusInMeters);
-
-        var record = await harness.Db.AttendanceRecords.SingleAsync();
-        Assert.Equal(30, record.CheckInAccuracy);
+        Assert.Equal(AttendanceErrorCodes.LocationAccuracyInsufficient, ex.Code);
+        Assert.Equal("Uncertain", ex.Data!.GeofenceOutcome);
+        Assert.Equal(30, ex.Data.GpsAccuracyInMeters);
+        Assert.Equal(10m, ex.Data.AllowedRadiusInMeters);
+        Assert.Empty(await harness.Db.AttendanceRecords.ToListAsync());
     }
 
     [Fact]
@@ -592,7 +588,6 @@ public class ScanAttendanceTests
 
         Assert.True(response.Success);
         Assert.Equal("Inside", response.Data!.GeofenceOutcome);
-        Assert.Equal(5d, response.Data.UncertaintyCreditMeters);
     }
 
     [Fact]
@@ -605,22 +600,21 @@ public class ScanAttendanceTests
 
         Assert.Equal(AttendanceErrorCodes.OutsideAllowedRadius, ex.Code);
         Assert.Equal("Outside", ex.Data!.GeofenceOutcome);
-        Assert.Equal(55m, ex.Data.EffectiveDistanceMeters);
         Assert.Empty(await harness.Db.AttendanceRecords.ToListAsync());
     }
 
     [Fact]
-    public async Task Scan_UncertainInside_IsAcceptedAndReported()
+    public async Task Scan_UncertainPosition_IsRejectedAsAccuracyInsufficientNotOutside()
     {
         using var harness = CreateHarness(allowedRadiusMeters: 10m);
 
-        // 25 m away with a 20 m uncertainty credit: effective distance 5 m, plausibly inside.
-        var response = await harness.UseCase.ExecuteAsync(BuildRequest(distanceMeters: 25, accuracyMeters: 20));
+        // 8 m from a 10 m location with a 5 m accuracy: the uncertainty interval crosses the boundary.
+        var ex = await Assert.ThrowsAsync<AttendanceScanException>(() =>
+            harness.UseCase.ExecuteAsync(BuildRequest(distanceMeters: 8, accuracyMeters: 5)));
 
-        Assert.True(response.Success);
-        Assert.Equal("UncertainInside", response.Data!.GeofenceOutcome);
-        Assert.Equal(20, response.Data.UncertaintyCreditMeters);
-        Assert.True(response.Data.EffectiveDistanceMeters <= 10m);
+        Assert.Equal(AttendanceErrorCodes.LocationAccuracyInsufficient, ex.Code);
+        Assert.Equal("Uncertain", ex.Data!.GeofenceOutcome);
+        Assert.Empty(await harness.Db.AttendanceRecords.ToListAsync());
     }
 
     [Fact]
@@ -653,13 +647,12 @@ public class ScanAttendanceTests
     {
         using var harness = CreateHarness(allowedRadiusMeters: 10m);
 
-        // 50 m is admitted by R1 but the credit is capped at 20 m, so 60 m stays outside.
+        // 65 m with 50 m accuracy: best case 15 m is still outside the 10 m radius.
         var ex = await Assert.ThrowsAsync<AttendanceScanException>(() =>
-            harness.UseCase.ExecuteAsync(BuildRequest(distanceMeters: 60, accuracyMeters: 50)));
+            harness.UseCase.ExecuteAsync(BuildRequest(distanceMeters: 65, accuracyMeters: 50)));
 
         Assert.Equal(AttendanceErrorCodes.OutsideAllowedRadius, ex.Code);
-        Assert.Equal(20, ex.Data!.UncertaintyCreditMeters);
-        Assert.Equal(40m, ex.Data.EffectiveDistanceMeters);
+        Assert.Equal("Outside", ex.Data!.GeofenceOutcome);
     }
 
     [Fact]
@@ -676,20 +669,21 @@ public class ScanAttendanceTests
     [Theory]
     [InlineData(10.0, 0.0, 10.0, GeofenceOutcome.Inside)]
     [InlineData(10.1, 0.0, 10.0, GeofenceOutcome.Outside)]
-    [InlineData(10.1, 5.0, 10.0, GeofenceOutcome.UncertainInside)]
-    [InlineData(30.0, 100_000.0, 10.0, GeofenceOutcome.UncertainInside)]
-    [InlineData(60.0, 100_000.0, 10.0, GeofenceOutcome.Outside)]
-    public void GeofenceEvaluator_ClassifiesBoundaryAndCappedUncertainty(
+    [InlineData(10.1, 5.0, 10.0, GeofenceOutcome.Uncertain)]
+    [InlineData(30.0, 100_000.0, 10.0, GeofenceOutcome.Uncertain)]
+    [InlineData(40.0, 25.0, 10.0, GeofenceOutcome.Outside)]
+    [InlineData(12.0, 5.0, 10.0, GeofenceOutcome.Uncertain)]
+    public void GeofenceEvaluator_ClassifiesBoundaryAndUncertainty(
         double distanceMeters,
         double accuracyMeters,
         double allowedRadiusMeters,
         GeofenceOutcome expected)
     {
-        var evaluation = GeofenceEvaluator.Evaluate(distanceMeters, accuracyMeters, allowedRadiusMeters, 20);
+        var evaluation = GeofenceEvaluator.Evaluate(distanceMeters, accuracyMeters, allowedRadiusMeters);
 
         Assert.Equal(expected, evaluation.Outcome);
-        Assert.True(evaluation.UncertaintyCreditMeters <= 20);
-        Assert.Equal(distanceMeters - evaluation.UncertaintyCreditMeters, evaluation.EffectiveDistanceInMeters, 6);
+        Assert.Equal(distanceMeters, evaluation.DistanceInMeters);
+        Assert.Equal(allowedRadiusMeters, evaluation.AllowedRadiusInMeters);
     }
 
     [Fact]
@@ -847,7 +841,7 @@ public class ScanAttendanceTests
         using var harness = CreateHarness();
         harness.LocationLookup.VerificationMode = AttendanceMethod.GpsAndQr;
 
-        var response = await harness.UseCase.ExecuteAsync(BuildRequest(distanceMeters: 2, accuracyMeters: 3));
+        var response = await harness.UseCase.ExecuteAsync(BuildRequest(distanceMeters: 2, accuracyMeters: 2));
 
         Assert.True(response.Success);
         Assert.Equal("GpsAndQr", response.Data!.AttendanceMethod);

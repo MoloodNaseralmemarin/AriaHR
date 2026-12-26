@@ -24,6 +24,13 @@ public class AvailableWorkLocationDto
     /// <summary>Geofence radius the server uses for this location.</summary>
     public decimal AllowedRadiusInMeters { get; set; }
 
+    /// <summary>
+    /// Absolute GPS accuracy limit (metres) the server applies when admitting a reading.
+    /// It comes from server configuration and is independent of <see cref="AllowedRadiusInMeters"/>;
+    /// the employee page uses it only to show an immediate, accurate low-accuracy message.
+    /// </summary>
+    public double MaxGpsAccuracyInMeters { get; set; }
+
     /// <summary><c>GPS_ONLY</c> or <c>QR_CODE_AND_GPS</c>. Only these two values are accepted.</summary>
     public string AttendanceVerificationMode { get; set; } = string.Empty;
 
